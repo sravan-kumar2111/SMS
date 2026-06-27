@@ -1,0 +1,861 @@
+const { Op } = require("sequelize");
+const XLSX = require("xlsx");
+const fs = require("fs");
+const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const path = require("path");
+const jwt = require("jsonwebtoken");
+const { school } = require("../../model");
+const { connectTenant } = require("../../../config/tenantManager");
+const defineTenantModels = require("../../model/tenants/tenantModelsLoader");
+
+
+exports.addStudents = async (req, res) => {
+  try {
+    let { school_id, students } = req.body || {};
+
+    if (!school_id) {
+      if (!req.user || !req.user.school_id) {
+        return res.status(401).json({
+          status: false,
+          message: "school_id missing in token or request",
+        });
+      }
+      school_id = req.user.school_id;
+    }
+
+    const { Student } = req.tenantModels;
+
+    let studentList = [];
+
+    if (req.file) {
+      const filePath = req.file.path;
+      const workbook = XLSX.readFile(filePath);
+      const sheetName = workbook.SheetNames[0];
+      const data = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+
+      fs.unlinkSync(filePath);
+
+      const excelStudents = data
+        .filter(row => row.first_name && row.roll_number)
+        .map(row => ({
+          school_id,
+          first_name: String(row.first_name || "").trim(),
+          last_name: row.last_name ? String(row.last_name).trim() : null,
+          gender: row.gender || "male",
+          date_of_birth: row.date_of_birth || null,
+          blood_group: row.blood_group || null,
+          address: row.address || null,
+          photo: row.photo || null,
+          class_id: row.class_id || null,
+          sectionId: row.sectionId || null,
+          academicYearId: row.academicYearId || null,
+          roll_number: String(row.roll_number).trim(),
+          admission_number: row.admission_number ? String(row.admission_number).trim() : null,
+          school_code: row.school_code ? String(row.school_code).trim() : "",
+          status: "active",
+        }));
+
+      studentList.push(...excelStudents);
+    }
+
+    if (Array.isArray(students)) {
+      const manualStudents = students
+        .filter(s => s.first_name && s.roll_number)
+        .map(s => ({
+          school_id,
+          first_name: s.first_name.trim(),
+          last_name: s.last_name?.trim() || null,
+          gender: s.gender || "male",
+          date_of_birth: s.date_of_birth || null,
+          blood_group: s.blood_group || null,
+          address: s.address || null,
+          photo: s.photo || null,
+          class_id: s.class_id || null,
+          sectionId: s.sectionId || null,
+          academicYearId: s.academicYearId || null,
+          roll_number: s.roll_number.trim(),
+          admission_number: s.admission_number?.trim() || null,
+          school_code: s.school_code?.trim() || "",
+          status: "active",
+        }));
+
+      studentList.push(...manualStudents);
+    }
+
+    if (!studentList.length) {
+      return res.status(400).json({
+        status: false,
+        message: "No valid student data provided.",
+      });
+    }
+
+    const totalBeforeDedup = studentList.length;
+
+    const seen = new Set();
+    studentList = studentList.filter(s => {
+      const key = `${s.school_id}|${s.academicYearId || ""}|${s.class_id || ""}|${s.sectionId || ""}|${s.roll_number}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    const skippedInBatch = totalBeforeDedup - studentList.length;
+
+    /* ===============================
+        FIND EXISTING STUDENTS BY COMPOSITE KEY
+    =============================== */
+    const orConditions = studentList.map(s => ({
+      school_id: s.school_id,
+      academicYearId: s.academicYearId || null,
+      class_id: s.class_id || null,
+      sectionId: s.sectionId || null,
+      roll_number: s.roll_number,
+    }));
+
+    const existingRecords = await Student.findAll({
+      attributes: ["school_id", "academicYearId", "class_id", "sectionId", "roll_number"],
+      where: { [Op.or]: orConditions },
+      raw: true,
+    });
+
+    const existingKeys = new Set(
+      existingRecords.map(r =>
+        `${r.school_id}|${r.academicYearId || ""}|${r.class_id || ""}|${r.sectionId || ""}|${r.roll_number}`
+      )
+    );
+
+    const newStudents = studentList.filter(
+      s => !existingKeys.has(`${s.school_id}|${s.academicYearId || ""}|${s.class_id || ""}|${s.sectionId || ""}|${s.roll_number}`)
+    );
+
+    const skippedInDb = studentList.length - newStudents.length;
+    const totalSkipped = skippedInBatch + skippedInDb;
+
+    if (!newStudents.length) {
+      return res.status(200).json({
+        status: true,
+        message: `All ${totalSkipped} student(s) already exist.`,
+        inserted: 0,
+        skipped: totalSkipped,
+      });
+    }
+
+    const createdStudents = await Student.bulkCreate(newStudents);
+
+    const classCounts = {};
+    createdStudents.forEach((s) => {
+      if (s.class_id) {
+        classCounts[s.class_id] = (classCounts[s.class_id] || 0) + 1;
+      }
+    });
+    const classIds = Object.keys(classCounts);
+    if (classIds.length) {
+      const { Class } = req.tenantModels;
+      for (const classId of classIds) {
+        await Class.increment("total_strength", { by: classCounts[classId], where: { id: classId } });
+      }
+    }
+
+    return res.status(201).json({
+      status: true,
+      message: `${createdStudents.length} student(s) added successfully.`,
+      inserted: createdStudents.length,
+      skipped: totalSkipped,
+      data: createdStudents,
+    });
+  } catch (err) {
+    console.error("Bulk Add Students Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+// exports.addStudent = async (req, res) => {
+//   try {
+//     const {
+//       first_name,
+//       last_name,
+//       gender,
+//       date_of_birth,
+//       blood_group,
+//       address,
+//       photo,
+//       section,
+//       roll_number,
+//       admission_number,
+//       admission_date,
+//       school_code,
+//     } = req.body;
+
+//     if (!first_name || !gender || !roll_number || !school_code) {
+//       return res.status(400).json({
+//         status: false,
+//         message: "First name, gender, roll number, and school code are required",
+//       });
+//     }
+
+//     const { Student } = req.tenantModels;
+
+//     const existingRoll = await Student.findOne({ where: { roll_number } });
+//     if (existingRoll) {
+//       return res.status(400).json({
+//         status: false,
+//         message: "Student with this roll number already exists",
+//       });
+//     }
+
+//     if (admission_number) {
+//       const existingAdmission = await Student.findOne({ where: { admission_number } });
+//       if (existingAdmission) {
+//         return res.status(400).json({
+//           status: false,
+//           message: "Student with this admission number already exists",
+//         });
+//       }
+//     }
+
+//     const newStudent = await Student.create({
+//       first_name,
+//       last_name,
+//       gender,
+//       date_of_birth,
+//       blood_group,
+//       address,
+//       photo,
+//       section,
+//       roll_number,
+//       admission_number,
+//       admission_date,
+//       school_code,
+//       status: "active",
+//     });
+
+//     return res.status(201).json({
+//       status: true,
+//       message: "Student added successfully",
+//       data: newStudent,
+//     });
+//   } catch (err) {
+//     console.error("Add Student Error:", err);
+//     return res.status(500).json({
+//       status: false,
+//       message: "Internal Server Error",
+//     });
+//   }
+// };
+exports.addStudent = async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== "object") {
+      return res.status(400).json({ status: false, message: "Request body is required" });
+    }
+
+    const {
+      first_name,
+      last_name,
+      gender,
+      date_of_birth,
+      blood_group,
+      address,
+      photo,
+      class_id,
+      sectionId,
+      roll_number,
+      admission_number,
+      admission_date,
+      school_code,
+      academicYearId,
+    } = req.body;
+
+    const school_id = req.user.school_id;
+
+    if (!first_name) {
+      return res.status(400).json({ status: false, message: "first_name is required" });
+    }
+    if (!gender) {
+      return res.status(400).json({ status: false, message: "gender is required" });
+    }
+    if (!roll_number) {
+      return res.status(400).json({ status: false, message: "roll_number is required" });
+    }
+    if (!school_code) {
+      return res.status(400).json({ status: false, message: "school_code is required" });
+    }
+
+    const { Student, Section } = req.tenantModels;
+
+    const existingRoll = await Student.findOne({ where: { roll_number } });
+    if (existingRoll) {
+      return res.status(400).json({
+        status: false,
+        message: "Student with this roll number already exists",
+      });
+    }
+
+    if (admission_number) {
+      const existingAdmission = await Student.findOne({ where: { admission_number } });
+      if (existingAdmission) {
+        return res.status(400).json({
+          status: false,
+          message: "Student with this admission number already exists",
+        });
+      }
+    }
+
+    if (sectionId) {
+      const sectionData = await Section.findByPk(sectionId);
+
+      if (!sectionData) {
+        return res.status(404).json({
+          status: false,
+          message: "Section not found",
+        });
+      }
+
+      const currentStrength = await Student.count({
+        where: { sectionId, academicYearId: sectionData.academicYearId, status: "active" },
+      });
+
+      if (currentStrength >= sectionData.totalStrength) {
+        return res.status(400).json({
+          status: false,
+          message: "Section strength limit reached",
+        });
+      }
+    }
+
+    const newStudent = await Student.create({
+      school_id,
+      first_name,
+      last_name,
+      gender,
+      date_of_birth,
+      blood_group,
+      address,
+      photo,
+      class_id,
+      sectionId,
+      roll_number,
+      admission_number,
+      admission_date,
+      school_code,
+      academicYearId,
+      status: "active",
+    });
+
+    if (class_id) {
+      const { Class } = req.tenantModels;
+      await Class.increment("total_strength", { by: 1, where: { id: class_id } });
+    }
+
+    if (sectionId) {
+      const sectionData = await Section.findByPk(sectionId);
+      const currentStrength = await Student.count({
+        where: { sectionId, academicYearId: sectionData.academicYearId, status: "active" },
+      });
+
+      return res.status(201).json({
+        status: true,
+        message: "Student added successfully",
+        currentStrength,
+        availableSeats: sectionData.totalStrength - currentStrength,
+        data: newStudent,
+      });
+    }
+
+    return res.status(201).json({
+      status: true,
+      message: "Student added successfully",
+      data: newStudent,
+    });
+  } catch (err) {
+    console.error("Add Student Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+exports.getStudents = async (req, res) => {
+  try {
+    const { class_id, sectionId, status, gender, academicYearId } = req.query;
+    const school_id = req.user.school_id;
+
+    const { Student } = req.tenantModels;
+
+    const where = { school_id };
+    if (class_id) where.class_id = class_id;
+    if (sectionId) where.sectionId = sectionId;
+    if (academicYearId) {
+      if (!uuidRegex.test(academicYearId)) {
+        return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
+      }
+      where.academicYearId = academicYearId;
+    }
+    if (status) where.status = status;
+    if (gender) where.gender = gender;
+
+    const students = await Student.findAll({
+      where,
+      include: [
+        {
+          association: "classDetail",
+          attributes: ["id", "class_name"],
+        },
+        {
+          association: "sectionDetail",
+          attributes: ["id", "sectionName"],
+        },
+        {
+          association: "academicYear",
+          attributes: ["id", "yearName"],
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    return res.status(200).json({
+      status: true,
+      count: students.length,
+      data: students,
+    });
+  } catch (err) {
+    console.error("Get Students Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+// exports.getStudentById = async (req, res) => {
+//   try {
+//     const { id } = req.params;
+
+//     const { Student } = req.tenantModels;
+
+//     const student = await Student.findByPk(id);
+
+//     if (!student) {
+//       return res.status(404).json({
+//         status: false,
+//         message: "Student not found",
+//       });
+//     }
+
+//     return res.status(200).json({
+//       status: true,
+//       data: student,
+//     });
+//   } catch (err) {
+//     console.error("Get Student Error:", err);
+//     return res.status(500).json({
+//       status: false,
+//       message: "Internal Server Error",
+//     });
+//   }
+// };
+exports.getStudentById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const { Student, Parent } = req.tenantModels;
+
+    const student = await Student.findByPk(id, {
+      include: [
+        {
+          association: "classDetail",
+          attributes: ["id", "class_name"],
+        },
+        {
+          association: "sectionDetail",
+          attributes: ["id", "sectionName"],
+        },
+        {
+          association: "academicYear",
+          attributes: ["id", "yearName"],
+        },
+      ],
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        status: false,
+        message: "Student not found",
+      });
+    }
+
+    const parents = await Parent.findAll({
+      where: { students: { [Op.contains]: [id] } },
+      attributes: [
+        "id",
+        "parent_name",
+        "relation",
+        "phone",
+        "email",
+        "occupation",
+      ],
+      raw: true,
+    });
+
+    return res.status(200).json({
+      status: true,
+      data: {
+        ...student.toJSON(),
+        studentName: `${student.first_name} ${student.last_name}`.trim(),
+        parentDetail: parents,
+      },
+    });
+  } catch (err) {
+    console.error("Get Student Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+      error: err.message,
+    });
+  }
+};
+exports.updateStudent = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const school_id = req.user.school_id;
+
+    if (!req.body || typeof req.body !== "object") {
+      return res.status(400).json({ status: false, message: "Request body is required" });
+    }
+
+    const { Student } = req.tenantModels;
+
+    const student = await Student.findOne({ where: { id, school_id } });
+
+    if (!student) {
+      return res.status(404).json({
+        status: false,
+        message: "Student not found",
+      });
+    }
+
+    const allowedFields = [
+      "first_name", "last_name", "gender", "date_of_birth", "blood_group",
+      "address", "photo", "class_id", "sectionId", "roll_number",
+      "admission_number", "admission_date", "academicYearId", "school_code",
+    ];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
+    }
+
+    if (updates.roll_number && updates.roll_number !== student.roll_number) {
+      const existing = await Student.findOne({ where: { roll_number: updates.roll_number } });
+      if (existing) {
+        return res.status(400).json({
+          status: false,
+          message: "Student with this roll number already exists",
+        });
+      }
+    }
+
+    if (updates.admission_number && updates.admission_number !== student.admission_number) {
+      const existing = await Student.findOne({ where: { admission_number: updates.admission_number } });
+      if (existing) {
+        return res.status(400).json({
+          status: false,
+          message: "Student with this admission number already exists",
+        });
+      }
+    }
+
+    const oldClassId = student.class_id;
+    const newClassId = updates.class_id;
+
+    await student.update(updates);
+
+    if (newClassId && newClassId !== oldClassId) {
+      const { Class } = req.tenantModels;
+      if (oldClassId) {
+        await Class.decrement("total_strength", { by: 1, where: { id: oldClassId } });
+      }
+      await Class.increment("total_strength", { by: 1, where: { id: newClassId } });
+    }
+
+    return res.status(200).json({
+      status: true,
+      message: "Student updated successfully",
+      data: student,
+    });
+  } catch (err) {
+    console.error("Update Student Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+exports.studentLogin = async (req, res) => {
+  try {
+    const { school_code, admission_number } = req.body;
+
+    if (!school_code || !admission_number) {
+      return res.status(400).json({
+        status: false,
+        message: "school_code and admission_number are required",
+      });
+    }
+
+    const org = await school.findOne({ where: { school_code: school_code.trim() } });
+    if (!org) {
+      return res.status(404).json({
+        status: false,
+        message: "School not found",
+      });
+    }
+
+    const tenantSequelize = connectTenant(org.db_name);
+    const { Student } = await defineTenantModels(tenantSequelize);
+
+    const student = await Student.findOne({
+      where: { admission_number: admission_number.trim(), school_code: school_code.trim() },
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        status: false,
+        message: "Student not found",
+      });
+    }
+
+    if (student.status !== "active") {
+      return res.status(403).json({
+        status: false,
+        message: "Student account is inactive",
+      });
+    }
+
+    const token = jwt.sign(
+      {
+        id: student.id,
+        organization_id: org.id,
+        school_id: student.school_id,
+        type: "student",
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" }
+    );
+
+    const redisClient = require("../../../config/redis");
+    const cacheKey = `tenant_ctx:${org.id}:${student.id}`;
+    await redisClient.set(
+      cacheKey,
+      JSON.stringify({
+        organization_id: org.id,
+        db_name: org.db_name,
+        role: null,
+        permissions: [],
+      }),
+      { EX: 60 * 60 * 24 }
+    );
+
+    return res.status(200).json({
+      status: true,
+      message: "Student login successful",
+      token,
+      data: {
+        id: student.id,
+        first_name: student.first_name,
+        last_name: student.last_name,
+        roll_number: student.roll_number,
+        admission_number: student.admission_number,
+        class_id: student.class_id,
+        sectionId: student.sectionId,
+        school_code: student.school_code,
+      },
+    });
+  } catch (err) {
+    console.error("Student Login Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+exports.deleteStudent = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const school_id = req.user.school_id;
+
+    const { Student } = req.tenantModels;
+
+    const student = await Student.findOne({ where: { id, school_id } });
+
+    if (!student) {
+      return res.status(404).json({
+        status: false,
+        message: "Student not found",
+      });
+    }
+
+    await student.update({ status: "inactive" });
+
+    if (student.class_id) {
+      const { Class } = req.tenantModels;
+      await Class.decrement("total_strength", { by: 1, where: { id: student.class_id } });
+    }
+
+    return res.status(200).json({
+      status: true,
+      message: "Student deactivated successfully",
+    });
+  } catch (err) {
+    console.error("Delete Student Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+exports.getStudentsByTeacherId = async (req, res) => {
+  try {
+    const { teacher_id } = req.query;
+
+    if (!teacher_id) {
+      return res.status(400).json({ status: false, message: "teacher_id is required" });
+    }
+
+    const { Subject, Section, Student, Class, Attendance, FeeTransaction, AcademicYear } = req.tenantModels;
+
+    const subjects = await Subject.findAll({
+      where: { teacher_id },
+      attributes: ["class_id", "sectionid"],
+    });
+
+    const classTeacherSections = await Section.findAll({
+      where: { classTeacherId: teacher_id },
+      attributes: ["classId", "id"],
+    });
+
+    const pairSet = new Set();
+    const pairs = [];
+
+    subjects.forEach((s) => {
+      const key = `${s.class_id}_${s.sectionid}`;
+      if (!pairSet.has(key)) {
+        pairSet.add(key);
+        pairs.push({ class_id: s.class_id, section_id: s.sectionid });
+      }
+    });
+
+    classTeacherSections.forEach((s) => {
+      const key = `${s.classId}_${s.id}`;
+      if (!pairSet.has(key)) {
+        pairSet.add(key);
+        pairs.push({ class_id: s.classId, section_id: s.id });
+      }
+    });
+
+    if (!pairs.length) {
+      return res.status(404).json({
+        status: false,
+        message: "No classes are assigned to this teacher",
+      });
+    }
+
+    const studentWhere = {
+      status: "active",
+      [Op.or]: pairs.map((p) => ({
+        class_id: p.class_id,
+        sectionId: p.section_id,
+      })),
+    };
+
+    const students = await Student.findAll({
+      where: studentWhere,
+      include: [
+        { model: Class, as: "classDetail", attributes: ["id", "class_name"] },
+        { model: Section, as: "sectionDetail", attributes: ["id", "sectionName"] },
+        { model: AcademicYear, as: "academicYear", attributes: ["id", "yearName"] },
+      ],
+      order: [["roll_number", "ASC"]],
+    });
+
+    if (!students.length) {
+      return res.status(200).json({ status: true, count: 0, data: [] });
+    }
+
+    const studentIds = students.map((s) => s.id);
+
+    const allAttendance = await Attendance.findAll({
+      where: { studentId: studentIds },
+      attributes: ["studentId", "status"],
+      raw: true,
+    });
+
+    const attendanceCounts = {};
+    allAttendance.forEach((a) => {
+      if (!attendanceCounts[a.studentId]) {
+        attendanceCounts[a.studentId] = { total: 0, present: 0 };
+      }
+      attendanceCounts[a.studentId].total += 1;
+      if (a.status === "present") attendanceCounts[a.studentId].present += 1;
+    });
+
+    const feeTransactions = await FeeTransaction.findAll({
+      where: { studentId: studentIds },
+      attributes: ["studentId", "status"],
+      raw: true,
+    });
+
+    const feeMap = {};
+    feeTransactions.forEach((ft) => {
+      const current = feeMap[ft.studentId];
+      if (!current || current === "paid") {
+        feeMap[ft.studentId] = ft.status;
+      }
+    });
+
+    const data = students.map((student) => {
+      const rawFeeStatus = feeMap[student.id];
+      let fee_status = "Pending";
+      if (rawFeeStatus === "paid") fee_status = "Paid";
+      else if (rawFeeStatus === "partial") fee_status = "Partial";
+
+      const counts = attendanceCounts[student.id];
+      const percentage = counts && counts.total > 0
+        ? Number(((counts.present / counts.total) * 100).toFixed(2))
+        : 0;
+
+      return {
+        student_id: student.id,
+        roll_number: student.roll_number,
+        student_name: `${student.first_name} ${student.last_name}`.trim(),
+        class: student.classDetail?.class_name || null,
+        section: student.sectionDetail?.sectionName || null,
+        academic_year: student.academicYear?.yearName || null,
+        attendance_percentage: percentage,
+        attendance_total: counts?.total || 0,
+        attendance_present: counts?.present || 0,
+        fee_status,
+        action: { view: true },
+      };
+    });
+
+    return res.status(200).json({
+      status: true,
+      count: data.length,
+      data,
+    });
+  } catch (err) {
+    console.error("Get Students By Teacher Id Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+      error: err.message,
+    });
+  }
+};

@@ -1,0 +1,653 @@
+const jwt = require("jsonwebtoken");
+const axios = require("axios");
+const { Op } = require("sequelize");
+
+const { school, Roles, RolePermissions, Permissions } = require("../../model");
+const { connectTenant } = require("../../../config/tenantManager");
+const defineTenantModels = require("../../model/tenants/tenantModelsLoader");
+
+const { sendEmail } = require("../../utils/mailer");
+const { loginOtpTemplate } = require("../../utils/templates/loginOtp");
+
+
+/**
+ * 🔹 Get Tenant Models
+ */
+async function getTenantModels(organization_id) {
+  const org = await school.findByPk(organization_id);
+
+  if (!org) {
+    throw new Error("Organization not found");
+  }
+
+  const sequelize = connectTenant(org.db_name);
+  return defineTenantModels(sequelize);
+}
+
+/**
+ * 🔹 Resolve user role UUID to readable name
+ */
+async function resolveStaffRole(roleId) {
+  if (!roleId) return "staff";
+  const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roleId);
+  if (!isUUID) return roleId;
+  const roleRecord = await Roles.findByPk(roleId);
+  return roleRecord ? roleRecord.name : "staff";
+}
+
+/**
+ * 🔹 Resolve a role name string to a Roles record with flexible matching
+ */
+async function resolveRoleByName(roleName) {
+  if (!roleName) return null;
+  let role = await Roles.findOne({ where: { name: roleName }, attributes: ["id", "name"] });
+  if (!role) {
+    role = await Roles.findOne({ where: { name: { [Op.iLike]: roleName.trim() } }, attributes: ["id", "name"] });
+  }
+  if (!role) {
+    const words = roleName.split(/\s+/).filter(w => w.length > 2);
+    for (const word of words) {
+      role = await Roles.findOne({ where: { name: { [Op.iLike]: `%${word}%` } }, attributes: ["id", "name"] });
+      if (role) break;
+    }
+  }
+  if (!role) {
+    const allRoles = await Roles.findAll({ attributes: ["id", "name"], raw: true });
+    const lowerUserRole = roleName.toLowerCase();
+    for (const r of allRoles) {
+      if (lowerUserRole.includes(r.name.toLowerCase())) {
+        role = r;
+        break;
+      }
+    }
+  }
+  return role;
+}
+
+/**
+ * 🔹 Get grouped permissions for a role UUID
+ */
+async function getRolePermissions(roleId) {
+  if (!roleId) return [];
+  const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roleId);
+  if (!isUUID) return [];
+
+  const rolePerms = await RolePermissions.findAll({
+    where: { role_id: roleId },
+    attributes: ["permission_id"],
+  });
+
+  const permissionIds = rolePerms.map((r) => r.permission_id);
+  if (!permissionIds.length) return [];
+
+  const permissionRecords = await Permissions.findAll({
+    where: { id: permissionIds },
+    attributes: ["module", "action"],
+  });
+
+  const grouped = {};
+  permissionRecords.forEach((p) => {
+    if (!grouped[p.module]) grouped[p.module] = [];
+    grouped[p.module].push(p.action);
+  });
+
+  return Object.keys(grouped).map((module) => ({
+    module,
+    actions: [...new Set(grouped[module])].sort(),
+  }));
+}
+
+/**
+ * =========================================================
+ * 🔐 LOGIN (SEND OTP)
+ * =========================================================
+ */
+exports.loginUser = async (req, res) => {
+  try {
+    let { email, phonenumber, phone, schoolcode } = req.body;
+
+    phonenumber = phonenumber || phone;
+
+    // ✅ 1. Validate input
+    if (!email && !phonenumber) {
+      return res.status(400).json({
+        status: false,
+        message: "Email or phone number is required",
+      });
+    }
+    if (!schoolcode) {
+      return res.status(400).json({
+        status: false,
+        message: "schoolcode is required",
+      });
+    }
+
+    // ✅ 2. Find school (ONLY ONCE)
+    const organization = await school.findOne({
+      where: { school_code: schoolcode.trim() },
+    });
+
+    if (!organization) {
+      return res.status(404).json({
+        status: false,
+        message: "School not found",
+      });
+    }
+
+    // ✅ 3. Load tenant DB using db_name
+    const { Staff, Parent: Parents } = await getTenantModels(organization.id);
+
+    let user = null;
+    let userType = null;
+
+    // ✅ 4. Check Staff
+    user = await Staff.findOne({
+      where: email
+        ? { email: email.trim() }
+        : { phone: phonenumber.trim() },
+    });
+
+    if (user) {
+      userType = await resolveStaffRole(user.role);
+    } else {
+      // ✅ 5. Check Parents
+      user = await Parents.findOne({
+        where: email
+          ? { email: email.trim() }
+          : { phone: phonenumber.trim() },
+      });
+
+      if (user) {
+        userType = "parent";
+      }
+    }
+
+    // ❌ Not found
+    if (!user) {
+      return res.status(404).json({
+        status: false,
+        message: "User not found",
+      });
+    }
+
+    // ✅ 6. Generate OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiry = new Date(Date.now() + 5 * 60 * 1000);
+
+    await user.update({
+      otp,
+      otp_expiry: expiry,
+    });
+
+    // ✅ 7. Send Email
+    if (email) {
+      sendEmail({
+        to: email,
+        subject: "Your Login OTP",
+        html: loginOtpTemplate({
+          name: user.name || "User",
+          otp,
+          orgName: organization.name,
+        }),
+      }).catch((err) => console.error("Email error:", err.message));
+    }
+
+    // ✅ 8. Send SMS
+    if (phonenumber) {
+      try {
+        await axios.get("https://api.smartping.ai/fe/api/v1/send", {
+          params: {
+            username: process.env.SMARTPING_USERNAME,
+            password: process.env.SMARTPING_PASSWORD,
+            senderid: process.env.SMARTPING_SENDER,
+            route: "TA",
+            mobile: phonenumber,
+            message: `Your OTP is ${otp}. Valid for 5 minutes.`,
+            templateid: process.env.SMARTPING_TEMPLATE_ID,
+          },
+        });
+      } catch (err) {
+        console.error("SMS error:", err.message);
+      }
+    }
+
+    return res.status(200).json({
+      status: true,
+      message: "OTP sent successfully",
+      userType,
+      otp, // ⚠️ remove in production
+    });
+
+  } catch (err) {
+    console.error("Login error:", err);
+    return res.status(500).json({
+      status: false,
+      message: err.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * =========================================================
+ * 🔐 RESEND OTP
+ * =========================================================
+ */
+exports.resendOtp = async (req, res) => {
+  try {
+    let { email, phonenumber, phone, schoolcode } = req.body;
+
+    phonenumber = phonenumber || phone;
+
+    if (!email && !phonenumber) {
+      return res.status(400).json({
+        status: false,
+        message: "Email or phone number is required",
+      });
+    }
+    if (!schoolcode) {
+      return res.status(400).json({
+        status: false,
+        message: "schoolcode is required",
+      });
+    }
+
+    const organization = await school.findOne({
+      where: { school_code: schoolcode.trim() },
+    });
+
+    if (!organization) {
+      return res.status(404).json({
+        status: false,
+        message: "School not found",
+      });
+    }
+
+    const { Staff, Parent: Parents } = await getTenantModels(organization.id);
+
+    let user = null;
+    let userType = null;
+
+    user = await Staff.findOne({
+      where: email
+        ? { email: email.trim() }
+        : { phone: phonenumber.trim() },
+    });
+
+    if (user) {
+      userType = await resolveStaffRole(user.role);
+    } else {
+      user = await Parents.findOne({
+        where: email
+          ? { email: email.trim() }
+          : { phone: phonenumber.trim() },
+      });
+
+      if (user) {
+        userType = "parent";
+      }
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        status: false,
+        message: "User not found",
+      });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiry = new Date(Date.now() + 1 * 60 * 1000);
+
+    await user.update({
+      otp,
+      otp_expiry: expiry,
+    });
+
+    if (email) {
+      sendEmail({
+        to: email,
+        subject: "Your New OTP",
+        html: loginOtpTemplate({
+          name: user.name || "User",
+          otp,
+          orgName: organization.name,
+        }),
+      }).catch((err) => console.error("Email error:", err.message));
+    }
+
+    if (phonenumber) {
+      try {
+        await axios.get("https://api.smartping.ai/fe/api/v1/send", {
+          params: {
+            username: process.env.SMARTPING_USERNAME,
+            password: process.env.SMARTPING_PASSWORD,
+            senderid: process.env.SMARTPING_SENDER,
+            route: "TA",
+            mobile: phonenumber,
+            message: `Your new OTP is ${otp}. Valid for 5 minutes.`,
+            templateid: process.env.SMARTPING_TEMPLATE_ID,
+          },
+        });
+      } catch (err) {
+        console.error("SMS error:", err.message);
+      }
+    }
+
+    return res.status(200).json({
+      status: true,
+      message: "OTP resent successfully",
+      userType,
+      otp,
+    });
+
+  } catch (err) {
+    console.error("Resend OTP error:", err);
+    return res.status(500).json({
+      status: false,
+      message: err.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * =========================================================
+ * 🔐 VERIFY OTP
+ * =========================================================
+ */
+exports.verifyOtp = async (req, res) => {
+  try {
+    let { email, phonenumber, phone, schoolcode, otp } = req.body;
+
+    phonenumber = phonenumber || phone;
+
+    // ✅ Validation
+    if (!email && !phonenumber) {
+      return res.status(400).json({
+        status: false,
+        message: "Email or phone number is required",
+      });
+    }
+    if (!schoolcode) {
+      return res.status(400).json({
+        status: false,
+        message: "schoolcode is required",
+      });
+    }
+    if (!otp) {
+      return res.status(400).json({
+        status: false,
+        message: "otp is required",
+      });
+    }
+
+    // ✅ Find school
+    const organization = await school.findOne({
+      where: { school_code: schoolcode.trim() },
+    });
+
+    if (!organization) {
+      return res.status(404).json({
+        status: false,
+        message: "School not found",
+      });
+    }
+
+    const { Staff, Parent: Parents } = await getTenantModels(organization.id);
+
+    let user = null;
+    let userType = null;
+
+    // ✅ Find user
+    user = await Staff.findOne({
+      where: email
+        ? { email: email.trim() }
+        : { phone: phonenumber.trim() },
+    });
+
+    if (user) {
+      userType = await resolveStaffRole(user.role);
+    } else {
+      user = await Parents.findOne({
+        where: email
+          ? { email: email.trim() }
+          : { phone: phonenumber.trim() },
+      });
+
+      if (user) userType = "parent";
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        status: false,
+        message: "User not found",
+      });
+    }
+
+    // ❌ OTP checks
+    if (!user.otp || !user.otp_expiry) {
+      console.error("OTP check failed:", {
+        userId: user.id,
+        userType,
+        hasOtp: !!user.otp,
+        hasExpiry: !!user.otp_expiry,
+        phone: user.phone,
+      });
+      return res.status(400).json({
+        status: false,
+        message: "OTP not generated",
+      });
+    }
+
+    if (new Date() > new Date(user.otp_expiry)) {
+      return res.status(400).json({
+        status: false,
+        message: "OTP expired",
+      });
+    }
+
+    if (user.otp !== otp) {
+      return res.status(400).json({
+        status: false,
+        message: "Invalid OTP",
+      });
+    }
+
+    // ✅ Clear OTP and stamp last_login
+    await user.update({
+      otp: null,
+      otp_expiry: null,
+      status: "active",
+      ...(userType !== "parent" && { last_login: new Date() }),
+    });
+
+    // ✅ Fetch role & permissions
+    let role = null;
+    let permissions = [];
+
+    if (user.role) {
+      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.role);
+      if (isUUID) {
+        role = await Roles.findByPk(user.role, { attributes: ["id", "name"] });
+      } else {
+        role = await resolveRoleByName(user.role);
+      }
+      if (role) {
+        permissions = await getRolePermissions(role.id);
+      }
+    } else if (userType === "parent") {
+      role = await Roles.findOne({ where: { name: "Parents" }, attributes: ["id", "name"] });
+      if (role) {
+        permissions = await getRolePermissions(role.id);
+      }
+    }
+
+    // ✅ JWT
+    const token = jwt.sign(
+      {
+        id: user.id,
+        organization_id: organization.id,
+        school_id: user.school_id,
+        type: userType,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" }
+    );
+
+     // ✅ Set Redis context for loadContext middleware
+     try {
+       const redisClient = require("../../../config/redis");
+       const cacheKey = `tenant_ctx:${organization.id}:${user.id}`;
+       await redisClient.set(
+         cacheKey,
+         JSON.stringify({
+           organization_id: organization.id,
+           school_id: user.school_id,
+           db_name: organization.db_name,
+           role: role ? { id: role.id, name: role.name } : null,
+           permissions,
+         }),
+         { EX: 60 * 60 * 24 }
+       );
+       console.log("✅ Redis cache set:", cacheKey);
+     } catch (redisErr) {
+       console.error("❌ Redis set failed:", redisErr.message);
+     }
+
+     return res.status(200).json({
+       status: true,
+       message: "OTP verified successfully",
+       token,
+       userType,
+       userId: user.id,
+       email: user.email,
+       name: user.name,
+       role: role ? { id: role.id, name: role.name } : null,
+       permissions,
+     });
+
+   } catch (err) {
+     console.error("Verify OTP error:", err);
+     return res.status(500).json({
+       status: false,
+       message: err.message || "Internal Server Error",
+     });
+   }
+ };
+
+/**
+ * =========================================================
+ * 👤 GET USER BY ID
+ * =========================================================
+ */
+exports.getUserById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { organization_id } = req.context;
+
+    if (!id) {
+      return res.status(400).json({
+        status: false,
+        message: "User ID is required",
+      });
+    }
+
+    const organization = await school.findByPk(organization_id, {
+      attributes: ["id", "PrincipalName"],
+    });
+
+    const { Staff, Parent: Parents, Student } = await getTenantModels(organization_id);
+
+    let user = null;
+    let userType = null;
+
+    user = await Staff.findByPk(id);
+    if (user) {
+      userType = await resolveStaffRole(user.role);
+    } else {
+      user = await Parents.findByPk(id);
+      if (user) userType = "parent";
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        status: false,
+        message: "User not found",
+      });
+    }
+
+    let role = null;
+    let permissions = [];
+
+    if (userType !== "parent" && user.role) {
+      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.role);
+      if (isUUID) {
+        role = await Roles.findByPk(user.role, { attributes: ["id", "name"] });
+      } else {
+        role = await resolveRoleByName(user.role);
+      }
+      if (role) permissions = await getRolePermissions(role.id);
+    } else if (userType === "parent") {
+      role = await Roles.findOne({ where: { name: "Parents" }, attributes: ["id", "name"] });
+      if (role) permissions = await getRolePermissions(role.id);
+    }
+
+    const userData = { ...user.toJSON(), otp: undefined, otp_expiry: undefined };
+
+    if (userType === "parent" && Array.isArray(userData.students) && userData.students.length) {
+      const { Op } = require("sequelize");
+      const studentRecords = await Student.findAll({
+        where: { id: { [Op.in]: userData.students } },
+        attributes: ["id", "first_name", "last_name"],
+      });
+      userData.students = studentRecords.map((s) => ({
+        id: s.id,
+        name: `${s.first_name} ${s.last_name || ""}`.trim(),
+      }));
+    }
+
+    return res.status(200).json({
+      status: true,
+      data: userData,
+      userType,
+      role: role ? { id: role.id, name: role.name } : null,
+      permissions,
+      principalName: organization ? organization.PrincipalName : null,
+    });
+
+  } catch (err) {
+    console.error("Get user by ID error:", err);
+    return res.status(500).json({
+      status: false,
+      message: err.message || "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * =========================================================
+ * 🚪 LOGOUT
+ * =========================================================
+ */
+exports.logoutUser = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const organizationId = req.user.organization_id;
+
+    const redisClient = require("../../../config/redis");
+    const cacheKey = `tenant_ctx:${organizationId}:${userId}`;
+    await redisClient.del(cacheKey);
+
+    const { Staff } = req.tenantModels;
+    await Staff.update({ is_logged_in: false }, { where: { id: userId } });
+
+    return res.status(200).json({
+      status: true,
+      message: "Logged out successfully",
+    });
+  } catch (err) {
+    console.error("Logout error:", err);
+    return res.status(500).json({
+      status: false,
+      message: err.message || "Internal Server Error",
+    });
+  }
+};

@@ -1,0 +1,3470 @@
+{
+  "info": {
+    "name": "VidyaTrack SMS API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:4000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "school_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "class_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "staff_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "student_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "parent_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fee_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admission_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "homework_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mark_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payroll_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payslip_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "leave_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "complaint_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "notification_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "timetable_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "exams_timetable_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "announcement_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "attendance_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "User Login",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_code\": \"{{school_code}}\",\n  \"phone\": \"\",\n  \"email\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/userlogin",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "userlogin"]
+            }
+          }
+        },
+        {
+          "name": "Verify OTP",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_code\": \"{{school_code}}\",\n  \"phone\": \"\",\n  \"otp\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/otpverify",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "otpverify"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.token) {",
+                  "    pm.collectionVariables.set('token', jsonData.token);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Staff",
+      "item": [
+        {
+          "name": "Staff Stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/staff/stats",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "staff", "stats"]
+            }
+          }
+        },
+        {
+          "name": "Get All Staff",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/staff?filter=&search=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "staff"],
+              "query": [
+                {
+                  "key": "filter",
+                  "value": "",
+                  "description": "all, teachers, non-teaching, leave-request"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Search by name, phone, email"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Staff By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/staff/{{staff_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "staff", "{{staff_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Staff",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_id\": \"\",\n  \"name\": \"\",\n  \"email\": \"\",\n  \"phone\": \"\",\n  \"qualification\": \"\",\n  \"department\": \"\",\n  \"designation\": \"\",\n  \"monthly_salary\": 0,\n  \"date_of_birth\": \"2000-01-01\",\n  \"date_of_join\": \"2025-01-01\",\n  \"school_code\": \"{{school_code}}\",\n  \"role\": \"Teacher\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/staff",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "staff"]
+            }
+          }
+        },
+        {
+          "name": "Update Staff",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"email\": \"\",\n  \"phone\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/staff/{{staff_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "staff", "{{staff_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Staff",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/staff/{{staff_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "staff", "{{staff_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Students",
+      "item": [
+        {
+          "name": "Get All Students",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/students?section=&status=&gender=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "students"],
+              "query": [
+                { "key": "section", "value": "" },
+                { "key": "status", "value": "" },
+                { "key": "gender", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Student By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/students/{{student_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "students", "{{student_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"\",\n  \"last_name\": \"\",\n  \"gender\": \"male\",\n  \"date_of_birth\": \"2010-01-01\",\n  \"blood_group\": \"A+\",\n  \"address\": \"\",\n  \"photo\": \"\",\n  \"section\": \"\",\n  \"roll_number\": \"\",\n  \"admission_number\": \"\",\n  \"admission_date\": \"2025-01-01\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/students",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "students"]
+            }
+          }
+        },
+        {
+          "name": "Update Student",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"\",\n  \"last_name\": \"\",\n  \"section\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/students/{{student_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "students", "{{student_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Student",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/students/{{student_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "students", "{{student_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Parents",
+      "item": [
+        {
+          "name": "Get All Parents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/parents?status=&school_id=&relation=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "parents"],
+              "query": [
+                { "key": "status", "value": "" },
+                { "key": "school_id", "value": "" },
+                { "key": "relation", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Parent By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/parents/{{parent_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "parents", "{{parent_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Parent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"parent_name\": \"\",\n  \"relation\": \"Father\",\n  \"occupation\": \"\",\n  \"email\": \"\",\n  \"phone\": \"\",\n  \"students\": [],\n  \"address\": \"\",\n  \"school_id\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/parents",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "parents"]
+            }
+          }
+        },
+        {
+          "name": "Update Parent",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"parent_name\": \"\",\n  \"phone\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/parents/{{parent_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "parents", "{{parent_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Parent",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/parents/{{parent_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "parents", "{{parent_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Classes",
+      "item": [
+        {
+          "name": "Get All Classes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallclasses?academic_year=&section=&status=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallclasses"],
+              "query": [
+                { "key": "academic_year", "value": "" },
+                { "key": "section", "value": "" },
+                { "key": "status", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Class By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getclassById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getclassById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Class",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"class_name\": \"10th\",\n  \"section\": \"A\",\n  \"academic_year\": \"2025-2026\",\n  \"class_teacher\": \"\",\n  \"capacity\": 40,\n  \"description\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/class",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "class"]
+            }
+          }
+        },
+        {
+          "name": "Update Class",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"class_name\": \"10th\",\n  \"section\": \"A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateclassById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateclassById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Class",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteclassById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteclassById", "{{class_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fees",
+      "item": [
+        {
+          "name": "Get All Fees",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallfees?student_id=&fee_type=&status=&academic_year=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallfees"],
+              "query": [
+                { "key": "student_id", "value": "" },
+                { "key": "fee_type", "value": "" },
+                { "key": "status", "value": "" },
+                { "key": "academic_year", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Fee By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getfeeById/{{fee_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getfeeById", "{{fee_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Fee",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"fee_type\": \"Tuition\",\n  \"amount\": 50000,\n  \"amount_paid\": 0,\n  \"due_date\": \"2025-04-30\",\n  \"payment_method\": \"\",\n  \"transaction_id\": \"\",\n  \"academic_year\": \"2025-2026\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createfees",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createfees"]
+            }
+          }
+        },
+        {
+          "name": "Update Fee",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_paid\": 25000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatefeeById/{{fee_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatefeeById", "{{fee_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Record Payment",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_paid\": 25000,\n  \"payment_method\": \"online\",\n  \"transaction_id\": \"TXN123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/fees/{{fee_id}}/payment",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "fees", "{{fee_id}}", "payment"]
+            }
+          }
+        },
+        {
+          "name": "Delete Fee",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletefeeById/{{fee_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletefeeById", "{{fee_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admissions",
+      "item": [
+        {
+          "name": "Get All Admissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getalladmissions?status=&desired_class=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getalladmissions"],
+              "query": [
+                { "key": "status", "value": "" },
+                { "key": "desired_class", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Admission By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getadmissionById/{{admission_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getadmissionById", "{{admission_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Admission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"\",\n  \"last_name\": \"\",\n  \"gender\": \"male\",\n  \"date_of_birth\": \"2010-01-01\",\n  \"email\": \"\",\n  \"phone\": \"\",\n  \"address\": \"\",\n  \"guardian_name\": \"\",\n  \"guardian_phone\": \"\",\n  \"guardian_email\": \"\",\n  \"previous_school\": \"\",\n  \"desired_class\": \"10th\",\n  \"application_date\": \"2025-01-01\",\n  \"remarks\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createadmissions",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createadmissions"]
+            }
+          }
+        },
+        {
+          "name": "Update Admission",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"\",\n  \"phone\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateadmissionById/{{admission_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateadmissionById", "{{admission_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Admission Status",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"approved\",\n  \"remarks\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/admissions/{{admission_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "admissions", "{{admission_id}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Delete Admission",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteadmissionById/{{admission_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteadmissionById", "{{admission_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Homework",
+      "item": [
+        {
+          "name": "Get All Homework",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallhomework?class_id=&subject_id=&teacher_id=&is_published=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallhomework"],
+              "query": [
+                { "key": "class_id", "value": "" },
+                { "key": "subject_id", "value": "" },
+                { "key": "teacher_id", "value": "" },
+                { "key": "is_published", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Homework By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/gethomeworkById/{{homework_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "gethomeworkById", "{{homework_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Homework",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"class_id\": \"{{class_id}}\",\n  \"subject_id\": \"\",\n  \"teacher_id\": \"{{staff_id}}\",\n  \"title\": \"\",\n  \"description\": \"\",\n  \"submission_date\": \"2025-05-01\",\n  \"total_marks\": 100,\n  \"attachments\": [],\n  \"is_published\": false,\n  \"className\": \"\",\n  \"subjectName\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createhomework",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createhomework"]
+            }
+          }
+        },
+        {
+          "name": "Update Homework",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"description\": \"\",\n  \"className\": \"\",\n  \"subjectName\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatehomeworkById/{{homework_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatehomeworkById", "{{homework_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Publish Homework",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/homework/{{homework_id}}/publish",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "homework", "{{homework_id}}", "publish"]
+            }
+          }
+        },
+        {
+          "name": "Delete Homework",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletehomeworkById/{{homework_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletehomeworkById", "{{homework_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Marks",
+      "item": [
+        {
+          "name": "Get All Marks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallmarks?student_id=&exam_id=&subject_id=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallmarks"],
+              "query": [
+                { "key": "student_id", "value": "" },
+                { "key": "exam_id", "value": "" },
+                { "key": "subject_id", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Mark By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getmarkById/{{mark_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getmarkById", "{{mark_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Mark",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"exam_id\": \"\",\n  \"subject_id\": \"\",\n  \"marks_obtained\": 85,\n  \"max_marks\": 100,\n  \"grade\": \"A\",\n  \"remarks\": \"\",\n  \"is_absent\": false,\n  \"examName\": \"\",\n  \"subjectName\": \"\",\n  \"className\": \"\",\n  \"rollNumber\": \"\",\n  \"academicYear\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createmarks",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createmarks"]
+            }
+          }
+        },
+        {
+          "name": "Update Mark",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"marks_obtained\": 90,\n  \"grade\": \"A+\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatemarkById/{{mark_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatemarkById", "{{mark_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Bulk Marks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_code\": \"{{school_code}}\",\n  \"marks\": [\n    {\n      \"student_id\": \"{{student_id}}\",\n      \"exam_id\": \"\",\n      \"subject_id\": \"\",\n      \"marks_obtained\": 85,\n      \"max_marks\": 100,\n      \"grade\": \"A\",\n      \"remarks\": \"\",\n      \"is_absent\": false,\n      \"examName\": \"\",\n      \"subjectName\": \"\",\n      \"className\": \"\",\n      \"rollNumber\": \"\",\n      \"academicYear\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/marks/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "marks", "bulk"]
+            }
+          }
+        },
+        {
+          "name": "Delete Mark",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletemarkById/{{mark_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletemarkById", "{{mark_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payroll",
+      "item": [
+        {
+          "name": "Get All Payrolls",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallpayroll?staff_id=&month=&year=&payment_status=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallpayroll"],
+              "query": [
+                { "key": "staff_id", "value": "" },
+                { "key": "month", "value": "" },
+                { "key": "year", "value": "" },
+                { "key": "payment_status", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Payroll By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getpayrollById/{{payroll_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getpayrollById", "{{payroll_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Payroll",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"staff_id\": \"{{staff_id}}\",\n  \"month\": 4,\n  \"year\": 2025,\n  \"base_salary\": 50000,\n  \"allowances\": {},\n  \"deductions\": {},\n  \"net_salary\": 45000,\n  \"payment_status\": \"pending\",\n  \"payment_date\": null,\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createpayroll",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createpayroll"]
+            }
+          }
+        },
+        {
+          "name": "Update Payroll",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base_salary\": 55000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatepayrollById/{{payroll_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatepayrollById", "{{payroll_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Process Payroll",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_date\": \"2025-04-30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/payroll/{{payroll_id}}/process",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "payroll", "{{payroll_id}}", "process"]
+            }
+          }
+        },
+        {
+          "name": "Delete Payroll",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletepayrollById/{{payroll_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletepayrollById", "{{payroll_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payslips",
+      "item": [
+        {
+          "name": "Get All Payslips",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallpayslips?staff_id=&month=&year=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallpayslips"],
+              "query": [
+                { "key": "staff_id", "value": "" },
+                { "key": "month", "value": "" },
+                { "key": "year", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Payslip By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getpayslipById/{{payslip_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getpayslipById", "{{payslip_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Payslip",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"staff_id\": \"{{staff_id}}\",\n  \"payroll_id\": \"{{payroll_id}}\",\n  \"month\": 4,\n  \"year\": 2025,\n  \"basic_salary\": 30000,\n  \"overtime_pay\": 0,\n  \"bonus\": 0,\n  \"deductions\": {},\n  \"gross_earnings\": 30000,\n  \"net_pay\": 28000,\n  \"payment_method\": \"bank_transfer\",\n  \"payment_reference\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createpayslips",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createpayslips"]
+            }
+          }
+        },
+        {
+          "name": "Update Payslip",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"basic_salary\": 35000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatepayslipById/{{payslip_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatepayslipById", "{{payslip_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Payslip",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletepayslipById/{{payslip_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletepayslipById", "{{payslip_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Leaves",
+      "item": [
+        {
+          "name": "Get All Leaves",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallleaves?staff_id=&leave_type=&status=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallleaves"],
+              "query": [
+                { "key": "staff_id", "value": "" },
+                { "key": "leave_type", "value": "" },
+                { "key": "status", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Leave By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getleaveById/{{leave_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getleaveById", "{{leave_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Leave",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"staff_id\": \"{{staff_id}}\",\n  \"leave_type\": \"sick\",\n  \"start_date\": \"2025-05-01\",\n  \"end_date\": \"2025-05-03\",\n  \"total_days\": 3,\n  \"reason\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createleaves",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createleaves"]
+            }
+          }
+        },
+        {
+          "name": "Update Leave",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateleaveById/{{leave_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateleaveById", "{{leave_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Approve Leave",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approved_by\": \"{{user_id}}\",\n  \"remarks\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/leaves/{{leave_id}}/approve",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "leaves", "{{leave_id}}", "approve"]
+            }
+          }
+        },
+        {
+          "name": "Reject Leave",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approved_by\": \"{{user_id}}\",\n  \"remarks\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/leaves/{{leave_id}}/reject",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "leaves", "{{leave_id}}", "reject"]
+            }
+          }
+        },
+        {
+          "name": "Delete Leave",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteleaveById/{{leave_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteleaveById", "{{leave_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attendance",
+      "item": [
+        {
+          "name": "Get All Attendance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallattendance?student_id=&class_id=&date=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallattendance"],
+              "query": [
+                { "key": "student_id", "value": "" },
+                { "key": "class_id", "value": "" },
+                { "key": "date", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Attendance By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getattendanceById/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getattendanceById", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Mark Attendance",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentId\": \"{{student_id}}\",\n  \"studentName\": \"\",\n  \"section\": \"\",\n  \"date\": \"2025-04-29\",\n  \"status\": \"present\",\n  \"reason\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createattendance",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createattendance"]
+            }
+          }
+        },
+        {
+          "name": "Update Attendance",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"late\",\n  \"reason\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateattendanceById/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateattendanceById", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Mark Bulk Attendance",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_code\": \"{{school_code}}\",\n  \"attendance_records\": [\n    {\n      \"studentId\": \"{{student_id}}\",\n      \"studentName\": \"\",\n      \"section\": \"\",\n      \"date\": \"2025-04-29\",\n      \"status\": \"present\",\n      \"reason\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/attendance/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "attendance", "bulk"]
+            }
+          }
+        },
+        {
+          "name": "Delete Attendance",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteattendanceById/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteattendanceById", "{{attendance_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Timetable",
+      "item": [
+        {
+          "name": "Get All Timetables",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getalltimetable?class_id=&teacher_id=&day_of_week=&academic_year=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getalltimetable"],
+              "query": [
+                { "key": "class_id", "value": "" },
+                { "key": "teacher_id", "value": "" },
+                { "key": "day_of_week", "value": "" },
+                { "key": "academic_year", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Timetable By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/gettimetableById/{{timetable_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "gettimetableById", "{{timetable_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Timetable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"class_id\": \"{{class_id}}\",\n  \"subject_id\": \"\",\n  \"teacher_id\": \"{{staff_id}}\",\n  \"day_of_week\": \"monday\",\n  \"start_time\": \"09:00:00\",\n  \"end_time\": \"10:00:00\",\n  \"room_no\": \"101\",\n  \"academic_year\": \"2025-2026\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createtimetable",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createtimetable"]
+            }
+          }
+        },
+        {
+          "name": "Update Timetable",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"start_time\": \"10:00:00\",\n  \"end_time\": \"11:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatetimetableById/{{timetable_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatetimetableById", "{{timetable_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Timetable",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletetimetableById/{{timetable_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletetimetableById", "{{timetable_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Exams Timetable",
+      "item": [
+        {
+          "name": "Get All Exams Timetables",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallexams-timetable?classname=&sectionname=&exam_date=&academic_year=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallexams-timetable"],
+              "query": [
+                { "key": "classname", "value": "" },
+                { "key": "sectionname", "value": "" },
+                { "key": "exam_date", "value": "" },
+                { "key": "academic_year", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Exams Timetable By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getexams-timetableById/{{exams_timetable_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getexams-timetableById", "{{exams_timetable_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Exams Timetable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"classname\": \"10\",\n  \"sectionname\": \"A\",\n  \"subjectname\": \"Mathematics\",\n  \"exam_name\": \"Mid-Term Exam\",\n  \"exam_date\": \"2025-05-15\",\n  \"start_time\": \"10:00:00\",\n  \"end_time\": \"12:00:00\",\n  \"room_no\": \"101\",\n  \"academic_year\": \"2025-2026\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createexams-timetable",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createexams-timetable"]
+            }
+          }
+        },
+        {
+          "name": "Update Exams Timetable",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exam_name\": \"\",\n  \"room_no\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateexams-timetableById/{{exams_timetable_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateexams-timetableById", "{{exams_timetable_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Exams Timetable",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteexams-timetableById/{{exams_timetable_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteexams-timetableById", "{{exams_timetable_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complaints",
+      "item": [
+        {
+          "name": "Get All Complaints",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallcomplaints?complainant_type=&category=&priority=&status=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallcomplaints"],
+              "query": [
+                { "key": "complainant_type", "value": "" },
+                { "key": "category", "value": "" },
+                { "key": "priority", "value": "" },
+                { "key": "status", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Complaint By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getcomplaintById/{{complaint_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getcomplaintById", "{{complaint_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Complaint",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"complainant_id\": \"\",\n  \"complainant_type\": \"student\",\n  \"against_id\": \"\",\n  \"against_type\": \"staff\",\n  \"title\": \"\",\n  \"description\": \"\",\n  \"category\": \"academic\",\n  \"priority\": \"medium\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createcomplaints",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createcomplaints"]
+            }
+          }
+        },
+        {
+          "name": "Update Complaint",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatecomplaintById/{{complaint_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatecomplaintById", "{{complaint_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Resolve Complaint",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resolution\": \"\",\n  \"resolved_by\": \"{{user_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/complaints/{{complaint_id}}/resolve",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "complaints", "{{complaint_id}}", "resolve"]
+            }
+          }
+        },
+        {
+          "name": "Reject Complaint",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remarks\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/complaints/{{complaint_id}}/reject",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "complaints", "{{complaint_id}}", "reject"]
+            }
+          }
+        },
+        {
+          "name": "Delete Complaint",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletecomplaintById/{{complaint_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletecomplaintById", "{{complaint_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "Get All Notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallnotifications?recipient_id=&recipient_type=&type=&is_read=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallnotifications"],
+              "query": [
+                { "key": "recipient_id", "value": "" },
+                { "key": "recipient_type", "value": "" },
+                { "key": "type", "value": "" },
+                { "key": "is_read", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Notification By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getnotificationById/{{notification_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getnotificationById", "{{notification_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient_id\": \"\",\n  \"recipient_type\": \"student\",\n  \"title\": \"\",\n  \"message\": \"\",\n  \"type\": \"info\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createnotifications",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createnotifications"]
+            }
+          }
+        },
+        {
+          "name": "Mark Notification As Read",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/notifications/{{notification_id}}/read",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "notifications", "{{notification_id}}", "read"]
+            }
+          }
+        },
+        {
+          "name": "Mark All As Read",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipient_id\": \"\",\n  \"recipient_type\": \"student\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/notifications/mark-all-read",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "notifications", "mark-all-read"]
+            }
+          }
+        },
+        {
+          "name": "Send Bulk Notifications",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_code\": \"{{school_code}}\",\n  \"notifications\": [\n    {\n      \"recipient_id\": \"\",\n      \"recipient_type\": \"student\",\n      \"title\": \"\",\n      \"message\": \"\",\n      \"type\": \"info\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/notifications/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "notifications", "bulk"]
+            }
+          }
+        },
+        {
+          "name": "Delete Notification",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletenotificationById/{{notification_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletenotificationById", "{{notification_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Announcements",
+      "item": [
+        {
+          "name": "Get All Announcements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallannouncements?sort=latest",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallannouncements"],
+              "query": [
+                { "key": "sort", "value": "latest", "description": "latest or oldest" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Announcement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"message\": \"\",\n  \"visible_until\": \"2025-05-30\",\n  \"visibility_scope\": { \"type\": \"All\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createannouncements",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createannouncements"]
+            }
+          }
+        },
+        {
+          "name": "Edit Announcement",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"message\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateannouncements/{{announcement_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateannouncements", "{{announcement_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Announcement",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteannouncements/{{announcement_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteannouncements", "{{announcement_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subjects",
+      "item": [
+        {
+          "name": "Add Subject",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"code\": \"\",\n  \"description\": \"\",\n  \"class_id\": \"{{class_id}}\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/subjects",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "subjects"]
+            }
+          }
+        },
+        {
+          "name": "Get All Subjects",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallsubjects?class_id=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallsubjects"],
+              "query": [
+                { "key": "class_id", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Subject By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getsubjectById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getsubjectById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Subject",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"code\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatesubjectById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatesubjectById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Subject",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletesubjectById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletesubjectById", "{{class_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Results",
+      "item": [
+        {
+          "name": "Add Result",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"exam_id\": \"\",\n  \"subject_id\": \"\",\n  \"marks_obtained\": 85,\n  \"max_marks\": 100,\n  \"grade\": \"A\",\n  \"remarks\": \"\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createresults",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createresults"]
+            }
+          }
+        },
+        {
+          "name": "Get All Results",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallresults?student_id=&exam_id=&subject_id=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallresults"],
+              "query": [
+                { "key": "student_id", "value": "" },
+                { "key": "exam_id", "value": "" },
+                { "key": "subject_id", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Result By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getresultById/{{mark_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getresultById", "{{mark_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Result",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"marks_obtained\": 90,\n  \"grade\": \"A+\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateresultById/{{mark_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateresultById", "{{mark_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Bulk Results",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"school_code\": \"{{school_code}}\",\n  \"results\": [\n    {\n      \"student_id\": \"{{student_id}}\",\n      \"exam_id\": \"\",\n      \"subject_id\": \"\",\n      \"marks_obtained\": 85,\n      \"max_marks\": 100,\n      \"grade\": \"A\",\n      \"remarks\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/results/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "results", "bulk"]
+            }
+          }
+        },
+        {
+          "name": "Get Student Results",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/student-results?student_id=&exam_type=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "student-results"],
+              "query": [
+                { "key": "student_id", "value": "" },
+                { "key": "exam_type", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Result",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteresultById/{{mark_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteresultById", "{{mark_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Study Materials",
+      "item": [
+        {
+          "name": "Create Study Material",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "class_id", "value": "{{class_id}}", "type": "text" },
+                { "key": "className", "value": "", "type": "text" },
+                { "key": "section", "value": "", "type": "text" },
+                { "key": "subject_id", "value": "", "type": "text" },
+                { "key": "subjectName", "value": "", "type": "text" },
+                { "key": "upload_date", "value": "2025-05-12", "type": "text" },
+                { "key": "download", "value": "", "type": "text" },
+                { "key": "open_link", "value": "", "type": "text" },
+                { "key": "school_code", "value": "{{school_code}}", "type": "text" },
+                { "key": "pdf", "value": "", "type": "file", "src": [] }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createstudymaterial",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createstudymaterial"]
+            }
+          }
+        },
+        {
+          "name": "Get All Study Materials",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallstudymaterials?class_id=&subject_id=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallstudymaterials"],
+              "query": [
+                { "key": "class_id", "value": "" },
+                { "key": "subject_id", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Study Material By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getstudymaterialById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getstudymaterialById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Study Material",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "class_id", "value": "{{class_id}}", "type": "text" },
+                { "key": "className", "value": "", "type": "text" },
+                { "key": "section", "value": "", "type": "text" },
+                { "key": "subject_id", "value": "", "type": "text" },
+                { "key": "subjectName", "value": "", "type": "text" },
+                { "key": "upload_date", "value": "2025-05-12", "type": "text" },
+                { "key": "school_code", "value": "{{school_code}}", "type": "text" },
+                { "key": "pdf", "value": "", "type": "file", "src": [] }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatestudymaterialById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatestudymaterialById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Increment Download",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/studymaterial/{{class_id}}/download",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "studymaterial", "{{class_id}}", "download"]
+            }
+          }
+        },
+        {
+          "name": "Delete Study Material",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletestudymaterialById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletestudymaterialById", "{{class_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Confirm Admissions",
+      "item": [
+        {
+          "name": "Create Confirm Admission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"admission_id\": \"{{admission_id}}\",\n  \"confirmed_date\": \"2025-05-12\",\n  \"status\": \"confirmed\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createconfirmadmission",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createconfirmadmission"]
+            }
+          }
+        },
+        {
+          "name": "Get All Confirm Admissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallconfirmadmissions?status=&student_id=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallconfirmadmissions"],
+              "query": [
+                { "key": "status", "value": "" },
+                { "key": "student_id", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Confirm Admission By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getconfirmadmissionById/{{admission_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getconfirmadmissionById", "{{admission_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Confirm Admission",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"enrolled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateconfirmadmissionById/{{admission_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateconfirmadmissionById", "{{admission_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Confirm Admission",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteconfirmadmissionById/{{admission_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteconfirmadmissionById", "{{admission_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Holidays",
+      "item": [
+        {
+          "name": "Create Holiday",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"date\": \"2025-05-15\",\n  \"description\": \"\",\n  \"type\": \"public\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createholidays",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createholidays"]
+            }
+          }
+        },
+        {
+          "name": "Get All Holidays",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallholidays?year=&type=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallholidays"],
+              "query": [
+                { "key": "year", "value": "" },
+                { "key": "type", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Holiday By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getholidayById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getholidayById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Holiday",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updateholidayById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updateholidayById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Holiday",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deleteholidayById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deleteholidayById", "{{class_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "Create Report",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"student_id\": \"{{student_id}}\",\n  \"title\": \"\",\n  \"description\": \"\",\n  \"type\": \"progress\",\n  \"school_code\": \"{{school_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/createreports",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "createreports"]
+            }
+          }
+        },
+        {
+          "name": "Get All Reports",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getallreports?student_id=&type=",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getallreports"],
+              "query": [
+                { "key": "student_id", "value": "" },
+                { "key": "type", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Report By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/getreportById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "getreportById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Report",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/tenant/updatereportById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "updatereportById", "{{class_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Report",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/tenant/deletereportById/{{class_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["tenant", "deletereportById", "{{class_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization",
+      "item": [
+        {
+          "name": "Register School",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "image", "value": "", "type": "file", "src": [] },
+                { "key": "logo", "value": "", "type": "file", "src": [] },
+                { "key": "school_name", "value": "", "type": "text" },
+                { "key": "school_code", "value": "{{school_code}}", "type": "text" },
+                { "key": "address", "value": "", "type": "text" },
+                { "key": "city", "value": "", "type": "text" },
+                { "key": "state", "value": "", "type": "text" },
+                { "key": "pincode", "value": "", "type": "text" },
+                { "key": "phone", "value": "", "type": "text" },
+                { "key": "email", "value": "", "type": "text" },
+                { "key": "website", "value": "", "type": "text" },
+                { "key": "affiliation", "value": "", "type": "text" },
+                { "key": "board", "value": "", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/register",
+              "host": ["{{base_url}}"],
+              "path": ["register"]
+            }
+          }
+        },
+        {
+          "name": "Delete School",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deleteSchool",
+              "host": ["{{base_url}}"],
+              "path": ["deleteSchool"]
+            }
+          }
+        },
+        {
+          "name": "Get School Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/getSchoolDetails",
+              "host": ["{{base_url}}"],
+              "path": ["getSchoolDetails"]
+            }
+          }
+        },
+        {
+          "name": "Get All Schools",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/getAllSchools",
+              "host": ["{{base_url}}"],
+              "path": ["getAllSchools"]
+            }
+          }
+        },
+        {
+          "name": "Add Marketing Person",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"email\": \"\",\n  \"phone\": \"\",\n  \"role\": \"marketing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/marketing",
+              "host": ["{{base_url}}"],
+              "path": ["marketing"]
+            }
+          }
+        },
+        {
+          "name": "Get All Marketing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/getallmarketing",
+              "host": ["{{base_url}}"],
+              "path": ["getallmarketing"]
+            }
+          }
+        },
+        {
+          "name": "Get Marketing By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/getmarketingById/{{staff_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["getmarketingById", "{{staff_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Marketing Person",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"phone\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/updatemarketingById/{{staff_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["updatemarketingById", "{{staff_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Marketing Person",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deletemarketingById/{{staff_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["deletemarketingById", "{{staff_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Mark Marketing Attendance",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"marketing_person_id\": \"{{staff_id}}\",\n  \"date\": \"2025-05-12\",\n  \"status\": \"present\",\n  \"remarks\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/marketing-attendance",
+              "host": ["{{base_url}}"],
+              "path": ["marketing-attendance"]
+            }
+          }
+        },
+        {
+          "name": "Get All Marketing Attendance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/getallmarketing-attendance?marketing_person_id=&date=",
+              "host": ["{{base_url}}"],
+              "path": ["getallmarketing-attendance"],
+              "query": [
+                { "key": "marketing_person_id", "value": "" },
+                { "key": "date", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Marketing Attendance By ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/getmarketing-attendanceById/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["getmarketing-attendanceById", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Marketing Attendance",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"late\",\n  \"remarks\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/updatemarketing-attendanceById/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["updatemarketing-attendanceById", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Marketing Attendance",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deletemarketing-attendanceById/{{attendance_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["deletemarketing-attendanceById", "{{attendance_id}}"]
+            }
+          }
+        },
+        {
+          "name": "Mark Bulk Marketing Attendance",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attendance_records\": [\n    {\n      \"marketing_person_id\": \"{{staff_id}}\",\n      \"date\": \"2025-05-12\",\n      \"status\": \"present\",\n      \"remarks\": \"\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/marketing-attendance/bulk",
+              "host": ["{{base_url}}"],
+              "path": ["marketing-attendance", "bulk"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,682 @@
+
+const StaffModel = require("./staff");
+const StaffAttendanceModel = require("./staffAttendance");
+const AnnouncementsModel = require("./announcements");
+const ParentsModel = require("./parents");
+const StudentsModel = require("./students");
+const ClassModel = require("./class");
+const AttendanceModel = require("./attendance");
+const LeaveModel = require("./leave");
+const TimetableModel = require("./timetables");
+const AdmissionModel = require("./adminssions");
+const HomeworkModel = require("./homework");
+const MarksModel = require("./marks");
+const PayrollModel = require("./payroll");
+const PayslipModel = require("./payslip");
+const ComplaintsModel = require("./complaints");
+const NotificationsModel = require("./notifications");
+const ExamsTimetableModel = require("./exams_timetable");
+const SubjectModel = require("./subjects");
+const ResultsModel = require("./results");
+const StudyMaterialsModel = require("./studyMaterials");
+const ConfirmAdmissionsModel = require("./confirmAdmissions");
+const HolidayModel = require("./holiday");
+const ReportModel = require("./reports");
+const FeeConcessionModel = require("./FeeConcession");
+const FeeTransactionModel = require("./FeeTransaction");
+const FeeTransportSlabModel = require("./FeeTransportSlab");
+const StudentTransportModel = require("./StudentTransport");
+const FeeReminderModel = require("./FeeReminder");
+const ReceiptModel = require("./Receipt");
+const LedgerModel = require("./Ledger");
+const PettyCashModel = require("./PettyCash");
+const AccountantReportsModel = require("./accountantReports");
+const AcademicYearModel = require("./academicYear");
+const SectionModel = require("./section");
+const AdmissionDocumentModel = require("./admissionDocuments");
+const ExamModel = require("./exams");
+const HomeworkSubmissionModel = require("./homeworkSubmission");
+const SchoolWorkingDayModel = require("./schoolWorkingDay");
+const StaffLeaveAllocationModel = require("./staffLeaveAllocation");
+const DepartmentModel = require("./department");
+const TransportFeeModel = require("./TransportFee");
+const PaymentModel = require("./Payment");
+const RecordFeePaymentModel = require("./RecordFeePayment");
+const FeeHeadMasterModel = require("./FeeHeadMaster");
+const FeeStructureModel = require("./FeeStructure");
+const StudentFeeAssignmentModel = require("./StudentFeeAssignment");
+
+module.exports = async (sequelize) => {
+  const DataTypes = require("sequelize").DataTypes;   
+
+  const models = {
+    Staff: StaffModel(sequelize, DataTypes),
+    StaffAttendance: StaffAttendanceModel(sequelize, DataTypes),
+    Announcements: AnnouncementsModel(sequelize, DataTypes),
+    Parent: ParentsModel(sequelize, DataTypes),  
+    Student: StudentsModel(sequelize, DataTypes),
+    Class: ClassModel(sequelize, DataTypes),
+    Attendance: AttendanceModel(sequelize, DataTypes),
+    Leave: LeaveModel(sequelize, DataTypes),
+    Timetable: TimetableModel(sequelize, DataTypes),
+    Admission: AdmissionModel(sequelize, DataTypes),
+    Homework: HomeworkModel(sequelize, DataTypes),
+    Mark: MarksModel(sequelize, DataTypes),
+    Payroll: PayrollModel(sequelize, DataTypes),
+    Payslip: PayslipModel(sequelize, DataTypes),
+    Complaint: ComplaintsModel(sequelize, DataTypes),
+    Notification: NotificationsModel(sequelize, DataTypes),
+    ExamsTimetable: ExamsTimetableModel(sequelize, DataTypes),
+    Subject: SubjectModel(sequelize, DataTypes),
+    Result: ResultsModel(sequelize, DataTypes),
+    StudyMaterial: StudyMaterialsModel(sequelize, DataTypes),
+    ConfirmAdmission: ConfirmAdmissionsModel(sequelize, DataTypes),
+    Holiday: HolidayModel(sequelize, DataTypes),
+    Report: ReportModel(sequelize, DataTypes),
+    FeeConcession: FeeConcessionModel(sequelize, DataTypes),
+    FeeTransaction: FeeTransactionModel(sequelize, DataTypes),
+    FeeTransportSlab: FeeTransportSlabModel(sequelize, DataTypes),
+    StudentTransport: StudentTransportModel(sequelize, DataTypes),
+    FeeReminder: FeeReminderModel(sequelize, DataTypes),
+    Receipt: ReceiptModel(sequelize, DataTypes),
+    Ledger: LedgerModel(sequelize, DataTypes),
+    PettyCash: PettyCashModel(sequelize, DataTypes),
+    AccountantReport: AccountantReportsModel(sequelize, DataTypes),
+    AcademicYear: AcademicYearModel(sequelize, DataTypes),
+    Section: SectionModel(sequelize, DataTypes),
+    AdmissionDocument: AdmissionDocumentModel(sequelize, DataTypes),
+    Exam: ExamModel(sequelize, DataTypes),
+    HomeworkSubmission: HomeworkSubmissionModel(sequelize, DataTypes),
+    SchoolWorkingDay: SchoolWorkingDayModel(sequelize, DataTypes),
+    StaffLeaveAllocation: StaffLeaveAllocationModel(sequelize, DataTypes),
+    Department: DepartmentModel(sequelize),
+    TransportFee: TransportFeeModel(sequelize, DataTypes),
+    Payment: PaymentModel(sequelize, DataTypes),
+    RecordFeePayment: RecordFeePaymentModel(sequelize, DataTypes),
+    FeeHeadMaster: FeeHeadMasterModel(sequelize, DataTypes),
+    FeeStructure: FeeStructureModel(sequelize, DataTypes),
+    StudentFeeAssignment: StudentFeeAssignmentModel(sequelize, DataTypes),
+  };
+
+  // Migrate missing columns on existing tables BEFORE sync
+  try {
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS "studentId" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS "studentName" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS reason TEXT;`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS section VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "rollNumber" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "academicYear" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE students ADD COLUMN IF NOT EXISTS class VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS emp_number VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS salary FLOAT;`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS class_teacher_of VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS subject_teacher_of TEXT;`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS otp VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS otp_expiry TIMESTAMP;`
+    );
+    await sequelize.query(
+      `ALTER TABLE parents ADD COLUMN IF NOT EXISTS otp VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE parents ADD COLUMN IF NOT EXISTS otp_expiry TIMESTAMP;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS teacher_id UUID;`
+    );
+    try {
+      const [tableExists] = await sequelize.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_name='timetables'`
+      );
+      if (tableExists.length) {
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS subjectname VARCHAR(255);`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS teachername VARCHAR(255);`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS period_no INTEGER;`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS time_sloat VARCHAR(255);`);
+      }
+    } catch (ttMigrateErr) {
+      console.error("Timetable migration warning:", ttMigrateErr.message);
+    }
+    await sequelize.query(
+      `ALTER TABLE homeworks ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE homeworks ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`
+    );
+    try {
+      await sequelize.query(
+        `ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS title VARCHAR(255);`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS description TEXT;`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS section_id VARCHAR(255);`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS teacher_id VARCHAR(255);`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials ADD COLUMN IF NOT EXISTS upload_type VARCHAR(255);`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials DROP COLUMN IF EXISTS "className" CASCADE;`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials DROP COLUMN IF EXISTS "subjectName" CASCADE;`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials DROP COLUMN IF EXISTS section CASCADE;`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials DROP COLUMN IF EXISTS download CASCADE;`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials DROP COLUMN IF EXISTS open_link CASCADE;`
+      );
+      await sequelize.query(
+        `ALTER TABLE study_materials DROP COLUMN IF EXISTS school_code CASCADE;`
+      );
+    } catch (studyMaterialMigrateErr) {
+      console.error("Study materials migration warning:", studyMaterialMigrateErr.message);
+    }
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "examName" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "examName" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE homeworks ALTER COLUMN class_id DROP NOT NULL;`
+    );
+    await sequelize.query(
+      `ALTER TABLE homeworks ALTER COLUMN subject_id DROP NOT NULL;`
+    );
+    await sequelize.query(
+      `ALTER TABLE students ADD COLUMN IF NOT EXISTS "class_id" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE students ADD COLUMN IF NOT EXISTS parentnumber VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE students ADD COLUMN IF NOT EXISTS "sectionId" UUID;`
+    );
+    try {
+      const [ttExists2] = await sequelize.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_name='timetables'`
+      );
+      if (ttExists2.length) {
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS "sectionName" VARCHAR(255);`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS "lunch_start" TIME;`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS "lunch_end" TIME;`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS section_id UUID;`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS break_start TIME;`);
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS break_end TIME;`);
+      }
+    } catch (ttMigrateErr2) {
+      console.error("Timetable migration warning:", ttMigrateErr2.message);
+    }
+    // Isolate complaints migration in its own try/catch to avoid blocking other migrations
+    try {
+      await sequelize.query(
+        `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS "regarding_id" UUID;`
+      );
+      await sequelize.query(
+        `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS "regarding_type" VARCHAR(255);`
+      );
+      await sequelize.query(
+        `ALTER TABLE complaints ADD COLUMN IF NOT EXISTS "subject" VARCHAR(255);`
+      );
+      await sequelize.query(
+        `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='complaints' AND column_name='complainant_id') THEN ALTER TABLE complaints DROP COLUMN "complainant_id"; END IF; END $$;`
+      );
+      await sequelize.query(
+        `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='complaints' AND column_name='complainant_type') THEN ALTER TABLE complaints DROP COLUMN "complainant_type"; END IF; END $$;`
+      );
+      await sequelize.query(
+        `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='complaints' AND column_name='title') THEN ALTER TABLE complaints DROP COLUMN "title"; END IF; END $$;`
+      );
+      await sequelize.query(
+        `ALTER TABLE complaints ALTER COLUMN "category" TYPE VARCHAR(255) USING "category"::text;`
+      );
+    } catch (complaintMigrateErr) {
+      console.error("Complaints migration warning:", complaintMigrateErr.message);
+    }
+    await sequelize.query(
+      `ALTER TABLE classes ADD COLUMN IF NOT EXISTS "total_strength" INTEGER DEFAULT 0;`
+    );
+    await sequelize.query(
+      `ALTER TABLE classes ADD COLUMN IF NOT EXISTS classteacherid UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fees ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS student_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS feehead_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS feeheadmapping_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS transportfee_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS class_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS section_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "studentId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "feeStructureId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "concessionType" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "discountType" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "discountValue" FLOAT DEFAULT 0;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "effectiveFrom" DATE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS "effectiveUntil" DATE;`
+    );
+    await sequelize.query(
+      `CREATE TABLE IF NOT EXISTS fee_head_masters (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        "feeName" VARCHAR(255) NOT NULL,
+        "displayOrder" INTEGER DEFAULT 0,
+        description TEXT,
+        status VARCHAR(20) DEFAULT 'ACTIVE',
+        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+      );`
+    );
+    await sequelize.query(
+      `CREATE TABLE IF NOT EXISTS fee_structures (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        "feeHeadId" UUID NOT NULL,
+        "academicYearId" UUID NOT NULL,
+        "classId" UUID NOT NULL,
+        "sectionId" UUID NOT NULL,
+        amount FLOAT NOT NULL,
+        "dueDate" DATE,
+        "isMandatory" BOOLEAN DEFAULT true,
+        "applicableTo" VARCHAR(50) DEFAULT 'ALL_STUDENTS',
+        "allowConcession" BOOLEAN DEFAULT true,
+        "concessionTypes" TEXT[] DEFAULT '{}',
+        status VARCHAR(20) DEFAULT 'ACTIVE',
+        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+      );`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_structures ADD COLUMN IF NOT EXISTS "billingCycle" VARCHAR(255);`
+    );
+    await sequelize.query(
+      `CREATE TABLE IF NOT EXISTS student_fee_assignments (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        "studentId" UUID NOT NULL,
+        "feeStructureId" UUID NOT NULL,
+        "originalAmount" FLOAT NOT NULL,
+        "discountAmount" FLOAT DEFAULT 0,
+        "finalAmount" FLOAT NOT NULL,
+        "paidAmount" FLOAT DEFAULT 0,
+        "dueAmount" FLOAT NOT NULL,
+        status VARCHAR(20) DEFAULT 'PENDING',
+        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+      );`
+    );
+    await sequelize.query(
+      `ALTER TABLE fee_heads ADD COLUMN IF NOT EXISTS student_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE transport_fees ADD COLUMN IF NOT EXISTS feehead_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE transport_fees ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE leaves ALTER COLUMN leave_type TYPE VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TYPE "enum_fee_reminders_sentVia" ADD VALUE IF NOT EXISTS 'whatsapp';`
+    );
+    await sequelize.query(
+      `ALTER TABLE students ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE students ADD COLUMN IF NOT EXISTS "parentId" UUID;`
+    );
+    await sequelize.query(
+      `DROP INDEX IF EXISTS "students_roll_number";`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS department_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE classes ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE subjects ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS section_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS examnameid UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS exam_name CASCADE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS "academic_year" CASCADE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS "school_code" CASCADE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS subjectname CASCADE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS classname CASCADE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS sectionname CASCADE;`
+    );
+    await sequelize.query(
+      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE homeworks ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    try {
+      const [ttExists3] = await sequelize.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_name='timetables'`
+      );
+      if (ttExists3.length) {
+        await sequelize.query(`ALTER TABLE timetables ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+      }
+    } catch (ttMigrateErr3) {
+      console.error("Timetable migration warning:", ttMigrateErr3.message);
+    }
+    await sequelize.query(
+      `ALTER TABLE fee_transactions ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE leaves ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE staff_attendances ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE holidays ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    try {
+      await sequelize.query(
+        `ALTER TABLE classes DROP COLUMN IF EXISTS academic_year;`
+      );
+    } catch (e) {
+      console.error("Drop academic_year migration warning:", e.message);
+    }
+  } catch (migrateErr) {
+    console.error("Migration warning:", migrateErr.message);
+  }
+
+  // Isolated marks migration — runs even if the main migration block failed
+  try {
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "class_id" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "section_id" UUID;`
+    );
+  } catch (marksMigrateErr) {
+    console.error("Marks migration warning:", marksMigrateErr.message);
+  }
+
+  // Isolated attendances migration — adds FK columns if missing, even if main block failed
+  try {
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS class_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS section_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS teacher_id UUID;`
+    );
+  } catch (attendanceMigrateErr) {
+    console.error("Attendance migration warning:", attendanceMigrateErr.message);
+  }
+
+  // Isolated staff last_login migration
+  try {
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS last_login TIMESTAMP;`
+    );
+  } catch (staffLoginMigrateErr) {
+    console.error("Staff last_login migration warning:", staffLoginMigrateErr.message);
+  }
+
+  // Cleanup orphaned enum types from old payments schema
+  try {
+    await sequelize.query(`DROP TYPE IF EXISTS "enum_payments_payment_mode";`);
+    await sequelize.query(`DROP TYPE IF EXISTS "enum_payments_fee_type";`);
+  } catch (paymentMigrateErr) {
+    console.error("Payment type cleanup warning:", paymentMigrateErr.message);
+  }
+
+  // Migrate payrolls table
+  try {
+    await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS school_code CASCADE;`);
+  } catch (_) {}
+  try {
+    await sequelize.query(`ALTER TABLE payrolls ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+  } catch (_) {}
+
+  // Migrate payslips table — add columns from new model that old table may lack
+  try {
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS present_days INTEGER DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS absent_days INTEGER DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS base_gross_salary FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS hra FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS transport_allowance FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS other_allowance FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS professional_tax FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS tds_monthly FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS pf FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS overtime FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS extra_class_payment FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS statutory_deduction FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS leave_deduction FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS other_deduction FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS total_earnings FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS total_deductions FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS net_salary FLOAT DEFAULT 0;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS payment_date DATE;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS remarks TEXT;`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS payment_status VARCHAR(255) DEFAULT 'Pending';`);
+    await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP WITH TIME ZONE;`);
+  } catch (_) {}
+
+  // Drop reports table — no longer needed
+  // Create tables if not exist (NO alter — avoids PG catalog corruption)
+  await sequelize.sync();
+
+  // Create unique indexes after sync (model doesn't define them to avoid sync conflicts)
+  try {
+    await sequelize.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS staffs_emp_number_unique ON staffs (emp_number);`
+    );
+    await sequelize.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS students_composite_unique ON students (school_id, "academicYearId", class_id, "sectionId", roll_number);`
+    );
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS attendances_student_id_date ON attendances ("studentId", date);`
+    );
+    await sequelize.query(
+      `ALTER TABLE reports ADD COLUMN IF NOT EXISTS data JSONB;`
+    );
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS payments_student_id ON payments ("student_id");`
+    );
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS payments_receipt_no ON payments (receipt_no);`
+    );
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS payments_fee_type ON payments (fee_type);`
+    );
+    await sequelize.query(
+      `ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS attachment VARCHAR(255);`
+    );
+  } catch (migrateErr) {
+    console.error("Migration warning:", migrateErr.message);
+  }
+
+  // ===========================
+  // Associations
+  // ===========================
+  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Payslip, Payroll } = models;
+
+  Section.belongsTo(Class, { foreignKey: "classId", as: "class" });
+
+  Timetable.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  Timetable.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  Timetable.belongsTo(Subject, { foreignKey: "subject_id", as: "subject" });
+  Timetable.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher" });
+
+  ExamsTimetable.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  ExamsTimetable.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  ExamsTimetable.belongsTo(Subject, { foreignKey: "subject_id", as: "subject" });
+  ExamsTimetable.belongsTo(Exam, { foreignKey: "examnameid", as: "exam" });
+  ExamsTimetable.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher" });
+  
+  Exam.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+  
+  Section.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+  Section.belongsTo(Staff, { foreignKey: "classTeacherId", as: "classTeacher" });
+  Section.hasMany(Student, { foreignKey: "sectionId", as: "students" });
+
+  Leave.belongsTo(Staff, { foreignKey: "staff_id", as: "staff" });
+
+  Payslip.belongsTo(Staff, { foreignKey: "staff_id", as: "staff" });
+  Staff.hasMany(Payslip, { foreignKey: "staff_id", as: "payslips" });
+
+  Payroll.belongsTo(Staff, { foreignKey: "staff_id", as: "staff" });
+  Staff.hasMany(Payroll, { foreignKey: "staff_id", as: "payrolls" });
+
+  Student.belongsTo(Section, { foreignKey: "sectionId", as: "sectionDetail" });
+  Student.belongsTo(Class, { foreignKey: "class_id", as: "classDetail" });
+  Student.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+
+
+  Subject.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  Subject.belongsTo(Section, { foreignKey: "sectionid", as: "section" });
+  Subject.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher" });
+
+  Attendance.belongsTo(Student, { foreignKey: "studentId", as: "student" });
+  Attendance.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  Attendance.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  Attendance.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher" });
+  Attendance.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+
+  Homework.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  Homework.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  Homework.belongsTo(Subject, { foreignKey: "subject_id", as: "subject" });
+  Homework.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher" });
+
+  // Report Associations
+  Report.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  Report.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  Report.belongsTo(AcademicYear, { foreignKey: "academic_year_id", as: "academicYear" });
+
+  // Mark Associations
+  Mark.belongsTo(Student, { foreignKey: "student_id", as: "student" });
+  Mark.belongsTo(Exam, { foreignKey: "exam_id", as: "exam" });
+  Mark.belongsTo(Subject, { foreignKey: "subject_id", as: "subject" });
+  Mark.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  Mark.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  Mark.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+
+  StudyMaterial.belongsTo(Class, { foreignKey: "class_id", as: "class", constraints: false });
+  StudyMaterial.belongsTo(Section, { foreignKey: "section_id", as: "section", constraints: false });
+  StudyMaterial.belongsTo(Subject, { foreignKey: "subject_id", as: "subject", constraints: false });
+  StudyMaterial.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher", constraints: false });
+
+  SchoolWorkingDay.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+
+  Department.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+
+  Staff.belongsTo(Department, { foreignKey: "department_id", as: "department" });
+  Department.hasMany(Staff, { foreignKey: "department_id", as: "staffs" });
+
+  return models;
+};
+
