@@ -145,6 +145,7 @@ exports.loginUser = async (req, res) => {
       where: email
         ? { email: email.trim() }
         : { phone: phonenumber.trim() },
+      order: [["id", "ASC"]],
     });
 
     if (user) {
@@ -155,6 +156,7 @@ exports.loginUser = async (req, res) => {
         where: email
           ? { email: email.trim() }
           : { phone: phonenumber.trim() },
+        order: [["id", "ASC"]],
       });
 
       if (user) {
@@ -192,8 +194,8 @@ exports.loginUser = async (req, res) => {
       }).catch((err) => console.error("Email error:", err.message));
     }
 
-    // ✅ 8. Send SMS
-    if (phonenumber) {
+    // ✅ 8. Send SMS (only if all SMS config is present)
+    if (phonenumber && process.env.SMARTPING_USERNAME) {
       try {
         await axios.get("https://api.smartping.ai/fe/api/v1/send", {
           params: {
@@ -215,6 +217,7 @@ exports.loginUser = async (req, res) => {
       status: true,
       message: "OTP sent successfully",
       userType,
+      userId: user.id,
       otp, // ⚠️ remove in production
     });
 
@@ -271,6 +274,7 @@ exports.resendOtp = async (req, res) => {
       where: email
         ? { email: email.trim() }
         : { phone: phonenumber.trim() },
+      order: [["id", "ASC"]],
     });
 
     if (user) {
@@ -280,6 +284,7 @@ exports.resendOtp = async (req, res) => {
         where: email
           ? { email: email.trim() }
           : { phone: phonenumber.trim() },
+        order: [["id", "ASC"]],
       });
 
       if (user) {
@@ -355,7 +360,7 @@ exports.resendOtp = async (req, res) => {
  */
 exports.verifyOtp = async (req, res) => {
   try {
-    let { email, phonenumber, phone, schoolcode, otp } = req.body;
+    let { email, phonenumber, phone, schoolcode, otp, userId } = req.body;
 
     phonenumber = phonenumber || phone;
 
@@ -396,23 +401,35 @@ exports.verifyOtp = async (req, res) => {
     let user = null;
     let userType = null;
 
-    // ✅ Find user
-    user = await Staff.findOne({
-      where: email
-        ? { email: email.trim() }
-        : { phone: phonenumber.trim() },
-    });
-
-    if (user) {
-      userType = await resolveStaffRole(user.role);
+    // ✅ Find user — prefer userId for exact match
+    if (userId) {
+      user = await Staff.findByPk(userId);
+      if (user) {
+        userType = await resolveStaffRole(user.role);
+      } else {
+        user = await Parents.findByPk(userId);
+        if (user) userType = "parent";
+      }
     } else {
-      user = await Parents.findOne({
+      user = await Staff.findOne({
         where: email
           ? { email: email.trim() }
           : { phone: phonenumber.trim() },
+        order: [["id", "ASC"]],
       });
 
-      if (user) userType = "parent";
+      if (user) {
+        userType = await resolveStaffRole(user.role);
+      } else {
+        user = await Parents.findOne({
+          where: email
+            ? { email: email.trim() }
+            : { phone: phonenumber.trim() },
+          order: [["id", "ASC"]],
+        });
+
+        if (user) userType = "parent";
+      }
     }
 
     if (!user) {
@@ -492,6 +509,26 @@ exports.verifyOtp = async (req, res) => {
       { expiresIn: "1d" }
     );
 
+     // ✅ Find active academic year
+     let academicYear = null;
+     let academicYearId = null;
+     try {
+       const tenantModels = await getTenantModels(organization.id);
+       const { AcademicYear } = tenantModels;
+       if (AcademicYear) {
+         academicYear = await AcademicYear.findOne({
+           where: { isActive: true },
+           attributes: ["id", "yearName", "startDate", "endDate"],
+           order: [["createdAt", "DESC"]],
+         });
+         if (academicYear) {
+           academicYearId = academicYear.id;
+         }
+       }
+     } catch (ayErr) {
+       console.error("Academic year lookup error:", ayErr.message);
+     }
+
      // ✅ Set Redis context for loadContext middleware
      try {
        const redisClient = require("../../../config/redis");
@@ -504,6 +541,7 @@ exports.verifyOtp = async (req, res) => {
            db_name: organization.db_name,
            role: role ? { id: role.id, name: role.name } : null,
            permissions,
+           academicYearId,
          }),
          { EX: 60 * 60 * 24 }
        );
@@ -522,6 +560,9 @@ exports.verifyOtp = async (req, res) => {
        name: user.name,
        role: role ? { id: role.id, name: role.name } : null,
        permissions,
+       academicYear: academicYear
+         ? { id: academicYear.id, yearName: academicYear.yearName }
+         : null,
      });
 
    } catch (err) {

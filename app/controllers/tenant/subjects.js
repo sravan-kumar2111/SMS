@@ -9,7 +9,9 @@ exports.addSubject = async (req, res) => {
       return res.status(400).json({ status: false, message: "Request body is required" });
     }
 
-    const { subject_name, class_id, teacher_id, academicYearId, sectionid } = req.body;
+    const { subject_name, class_id, teacher_id, academicYearId: bodyAcademicYearId, sectionid } = req.body;
+
+    const academicYearId = bodyAcademicYearId || req.context.academicYearId;
 
     if (!subject_name) {
       return res.status(400).json({ status: false, message: "subject_name is required" });
@@ -170,17 +172,18 @@ exports.addSubjectsBulk = async (req, res) => {
 
 exports.getSubjects = async (req, res) => {
   try {
-    const { class_id, teacher_id, academicYearId, sectionid, search } = req.query;
+    const { class_id, teacher_id, academicYearId: qAcademicYearId, sectionid, search } = req.query;
     const { Subject } = req.tenantModels;
 
     const where = {};
     if (class_id) where.class_id = class_id;
     if (teacher_id) where.teacher_id = teacher_id;
-    if (academicYearId) {
-      if (!uuidRegex.test(academicYearId)) {
+    const ayId = qAcademicYearId || req.context.academicYearId;
+    if (ayId) {
+      if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
       }
-      where.academicYearId = academicYearId;
+      where.academicYearId = ayId;
     }
     if (sectionid) where.sectionid = sectionid;
     if (search) {

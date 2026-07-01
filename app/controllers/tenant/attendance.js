@@ -3,7 +3,9 @@ const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 exports.markAttendance = async (req, res) => {
   try {
-    const { class_id, section_id, teacher_id, date, academicYearId, attendance } = req.body;
+    const { class_id, section_id, teacher_id, date, academicYearId: bodyAcademicYearId, attendance } = req.body;
+
+    const academicYearId = bodyAcademicYearId || req.context.academicYearId;
 
     if (!class_id || !section_id || !teacher_id || !date || !academicYearId || !attendance) {
       return res.status(400).json({ status: false, message: "All required fields must be provided" });
@@ -122,11 +124,12 @@ exports.getAttendance = async (req, res) => {
     if (section_id) where.section_id = section_id;
     if (date) where.date = date;
     if (teacher_id) where.teacher_id = teacher_id;
-    if (academicYearId) {
-      if (!uuidRegex.test(academicYearId)) {
+    const ayId = academicYearId || req.context.academicYearId;
+    if (ayId) {
+      if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
       }
-      where.academicYearId = academicYearId;
+      where.academicYearId = ayId;
     }
 
     const attendance = await Attendance.findAll({

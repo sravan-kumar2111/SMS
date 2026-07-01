@@ -470,7 +470,8 @@ exports.getAllPayments = async (req, res) => {
 
     const where = {};
     if (payment_mode) where.payment_mode = payment_mode;
-    if (academicYearId) where.academicYearId = academicYearId;
+    const ayId = academicYearId || req.context.academicYearId;
+    if (ayId) where.academicYearId = ayId;
 
     let studentIds = [];
     if (search) {

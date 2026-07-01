@@ -11,6 +11,19 @@ const getWorkingDays = async (tenantModels, academicYearId, schoolWorkingDayId) 
   return record ? record.selected_days.map(d => d.toLowerCase()) : null;
 };
 
+function parseTimeToMinutes(t) {
+  if (!t || typeof t !== "string") return null;
+  const parts = t.split(":");
+  if (parts.length !== 2) return null;
+  const [h, m] = parts.map(Number);
+  if (isNaN(h) || isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function isTimeOverlap(start1, end1, start2, end2) {
+  return start1 < end2 && end1 > start2;
+}
+
 exports.addTimetable = async (req, res) => {
   try {
     const {
@@ -49,6 +62,31 @@ exports.addTimetable = async (req, res) => {
     const workingDays = await getWorkingDays(req.tenantModels, academicYearId, schoolWorkingDayId);
     if (workingDays && !workingDays.includes(req.body.day_of_week)) {
       return res.status(400).json({ status: false, message: `${req.body.day_of_week} is not a working day for this academic year` });
+    }
+
+    // Break / lunch overlap validation
+    if (time_sloat) {
+      const parts = time_sloat.split("-");
+      if (parts.length === 2) {
+        const periodStart = parseTimeToMinutes(parts[0].trim());
+        const periodEnd = parseTimeToMinutes(parts[1].trim());
+        if (periodStart !== null && periodEnd !== null) {
+          if (break_start && break_end) {
+            const breakStart = parseTimeToMinutes(break_start);
+            const breakEnd = parseTimeToMinutes(break_end);
+            if (breakStart !== null && breakEnd !== null && isTimeOverlap(periodStart, periodEnd, breakStart, breakEnd)) {
+              return res.status(400).json({ status: false, message: "This period overlaps with the break time." });
+            }
+          }
+          if (lunch_start && lunch_end) {
+            const lunchStart = parseTimeToMinutes(lunch_start);
+            const lunchEnd = parseTimeToMinutes(lunch_end);
+            if (lunchStart !== null && lunchEnd !== null && isTimeOverlap(periodStart, periodEnd, lunchStart, lunchEnd)) {
+              return res.status(400).json({ status: false, message: "This period overlaps with the lunch time." });
+            }
+          }
+        }
+      }
     }
 
     const conflicting = await Timetable.findOne({
@@ -176,7 +214,7 @@ exports.getTimetables = async (req, res) => {
     if (teacher_id) where.teacher_id = teacher_id;
     if (day_of_week) where.day_of_week = day_of_week.toLowerCase();
 
-    const queryAcademicYearId = academicYearId;
+    const queryAcademicYearId = academicYearId || req.context.academicYearId;
     const querySchoolWorkingDayId = req.query.schoolWorkingDayId;
     if (queryAcademicYearId) {
       where.academicYearId = queryAcademicYearId;
@@ -357,6 +395,36 @@ exports.updateTimetable = async (req, res) => {
       const workingDays = await getWorkingDays(req.tenantModels, academicYearId, schoolWorkingDayId);
       if (workingDays && !workingDays.includes(req.body.day_of_week)) {
         return res.status(400).json({ status: false, message: `${req.body.day_of_week} is not a working day for this academic year` });
+      }
+    }
+
+    // Break / lunch overlap validation
+    const timeSloat = req.body.time_sloat || timetable.time_sloat;
+    const breakStart = req.body.break_start !== undefined ? req.body.break_start : timetable.break_start;
+    const breakEnd = req.body.break_end !== undefined ? req.body.break_end : timetable.break_end;
+    const lunchStart = req.body.lunch_start !== undefined ? req.body.lunch_start : timetable.lunch_start;
+    const lunchEnd = req.body.lunch_end !== undefined ? req.body.lunch_end : timetable.lunch_end;
+    if (timeSloat) {
+      const parts = timeSloat.split("-");
+      if (parts.length === 2) {
+        const periodStart = parseTimeToMinutes(parts[0].trim());
+        const periodEnd = parseTimeToMinutes(parts[1].trim());
+        if (periodStart !== null && periodEnd !== null) {
+          if (breakStart && breakEnd) {
+            const bStart = parseTimeToMinutes(breakStart);
+            const bEnd = parseTimeToMinutes(breakEnd);
+            if (bStart !== null && bEnd !== null && isTimeOverlap(periodStart, periodEnd, bStart, bEnd)) {
+              return res.status(400).json({ status: false, message: "This period overlaps with the break time." });
+            }
+          }
+          if (lunchStart && lunchEnd) {
+            const lStart = parseTimeToMinutes(lunchStart);
+            const lEnd = parseTimeToMinutes(lunchEnd);
+            if (lStart !== null && lEnd !== null && isTimeOverlap(periodStart, periodEnd, lStart, lEnd)) {
+              return res.status(400).json({ status: false, message: "This period overlaps with the lunch time." });
+            }
+          }
+        }
       }
     }
 
@@ -1059,6 +1127,123 @@ exports.getTeacherTodayTimetable = async (req, res) => {
     });
   } catch (err) {
     console.error("Get Teacher Today Timetable Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+      error: err.message,
+    });
+  }
+};
+
+exports.getRemainingPeriodsByClassSection = async (req, res) => {
+  try {
+    const { class_id, section_id } = req.query;
+
+    if (!class_id) {
+      return res.status(400).json({ status: false, message: "class_id is required" });
+    }
+    if (!section_id) {
+      return res.status(400).json({ status: false, message: "section_id is required" });
+    }
+
+    const { Timetable, SchoolWorkingDay, Subject, Staff, Class } = req.tenantModels;
+
+    const records = await Timetable.findAll({
+      where: { class_id: class_id.trim(), section_id: section_id.trim() },
+      attributes: [
+        "period_no",
+        "day_of_week",
+        "break_start",
+        "break_end",
+        "lunch_start",
+        "lunch_end",
+        "subject_id",
+        "teacher_id",
+        "time_sloat",
+      ],
+      include: [
+        { model: Subject, as: "subject", attributes: ["subject_name"] },
+        { model: Staff, as: "teacher", attributes: ["name"] },
+      ],
+      raw: true,
+    });
+
+    if (!records.length) {
+      return res.status(404).json({
+        status: false,
+        message: "No timetable found for this class and section.",
+      });
+    }
+
+    let totalPeriods = 8;
+    try {
+      const classRecord = await Class.findByPk(class_id.trim(), { attributes: ["academicYearId"], raw: true });
+      if (classRecord?.academicYearId) {
+        const workingDay = await SchoolWorkingDay.findOne({
+          where: { academicYearId: classRecord.academicYearId },
+          attributes: ["no_of_periods"],
+          raw: true,
+        });
+        if (workingDay?.no_of_periods) {
+          totalPeriods = workingDay.no_of_periods;
+        }
+      }
+    } catch (_) { }
+
+    const allDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+    const dayData = {};
+    for (const day of allDays) {
+      dayData[day] = { assigned: [], breakStart: null, breakEnd: null, lunchStart: null, lunchEnd: null };
+    }
+
+    for (const r of records) {
+      const day = r.day_of_week;
+      if (!dayData[day]) continue;
+      dayData[day].assigned.push({
+        period_no: r.period_no,
+        subject_name: r["subject.subject_name"] || null,
+        teacher_name: r["teacher.name"] || null,
+        time_sloat: r.time_sloat,
+      });
+      if (r.break_start && r.break_end) {
+        dayData[day].breakStart = r.break_start;
+        dayData[day].breakEnd = r.break_end;
+      }
+      if (r.lunch_start && r.lunch_end) {
+        dayData[day].lunchStart = r.lunch_start;
+        dayData[day].lunchEnd = r.lunch_end;
+      }
+    }
+
+    const weekSummary = allDays.map((day) => {
+      const data = dayData[day];
+      const assigned = [...data.assigned].sort((a, b) => a.period_no - b.period_no);
+      const assignedPeriodNos = assigned.map(a => a.period_no);
+      const assignedSet = new Set(assignedPeriodNos);
+      const remaining = [];
+      for (let i = 1; i <= totalPeriods; i++) {
+        if (!assignedSet.has(i)) remaining.push(i);
+      }
+      return {
+        day_of_week: day,
+        total_periods: totalPeriods,
+        assigned_periods: assigned,
+        remaining_periods: remaining,
+        break: data.breakStart ? { start: data.breakStart, end: data.breakEnd } : null,
+        lunch: data.lunchStart ? { start: data.lunchStart, end: data.lunchEnd } : null,
+      };
+    });
+
+    return res.status(200).json({
+      status: true,
+      message: "Remaining periods fetched successfully.",
+      class_id,
+      section_id,
+      week_summary: weekSummary,
+    });
+  } catch (err) {
+    console.error("Get Remaining Periods Error:", err);
     return res.status(500).json({
       status: false,
       message: "Internal Server Error",

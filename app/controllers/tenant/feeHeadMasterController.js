@@ -1,3 +1,5 @@
+const { Op } = require("sequelize");
+
 exports.createFeeHead = async (req, res) => {
   try {
     const { feeName, displayOrder, description, status } = req.body;
@@ -8,7 +10,15 @@ exports.createFeeHead = async (req, res) => {
 
     const { FeeHeadMaster } = req.tenantModels;
 
-    const head = await FeeHeadMaster.create({ feeName, displayOrder, description, status });
+    const existing = await FeeHeadMaster.findOne({
+      where: { feeName: { [Op.iLike]: feeName.trim() } },
+      attributes: ["id"],
+    });
+    if (existing) {
+      return res.status(409).json({ status: false, message: "Fee head with this name already exists" });
+    }
+
+    const head = await FeeHeadMaster.create({ feeName, displayOrder, description, status: status?.toUpperCase() });
 
     return res.status(201).json({ status: true, message: "Fee head created successfully", data: head });
   } catch (err) {

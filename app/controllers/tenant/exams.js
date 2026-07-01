@@ -73,7 +73,7 @@ exports.addExam = async (req, res) => {
 // };
 exports.getExams = async (req, res) => {
   try {
-    const { search, academicYearId, page = 1, limit = 10 } = req.query;
+    const { search, academicYearId: qAcademicYearId, page = 1, limit = 10 } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
     const { Exam, AcademicYear } = req.tenantModels;
@@ -86,11 +86,12 @@ exports.getExams = async (req, res) => {
       };
     }
 
-    if (academicYearId) {
-      if (!uuidRegex.test(academicYearId)) {
+    const ayId = qAcademicYearId || req.context.academicYearId;
+    if (ayId) {
+      if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
       }
-      where.academicYearId = academicYearId;
+      where.academicYearId = ayId;
     }
 
     const { count, rows } = await Exam.findAndCountAll({

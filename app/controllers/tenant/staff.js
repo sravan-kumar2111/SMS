@@ -9,22 +9,26 @@ exports.getStaffStats = async (req, res) => {
 
     const { Staff, Leave } = req.tenantModels;
 
+    const acWhere = req.context.academicYearId ? { academicYearId: req.context.academicYearId } : {};
+
     const [totalStaff, teacherCount, nonTeachingCount, pendingLeaves] = await Promise.all([
-      Staff.count({ where: { school_id } }),
+      Staff.count({ where: { school_id, ...acWhere } }),
       Staff.count({
         where: {
           school_id,
           role: { [Op.iLike]: "%teacher%" },
+          ...acWhere,
         },
       }),
       Staff.count({
         where: {
           school_id,
           role: { [Op.notILike]: "%teacher%" },
+          ...acWhere,
         },
       }),
       Leave.count({
-        where: { status: "pending" },
+        where: { status: "pending", ...acWhere },
       }),
     ]);
 
@@ -56,15 +60,17 @@ exports.addStaff = async (req, res) => {
       email,
       qualification,
       date_of_birth,
-      salary,
       date_of_join,
       academicYearId,
       emp_number,
       school_code,
       department_id,
+      bank_account_name,
+      bank_account_number,
+      ifsc_code,
     } = req.body;
 
-    school_id = school_id || req.user.school_id;
+    school_id = req.user.school_id;
 
     if (!name) {
       return res.status(400).json({ status: false, message: "name is required" });
@@ -89,6 +95,14 @@ exports.addStaff = async (req, res) => {
       });
     }
 
+    const existingPhone = await Staff.findOne({ where: { phone } });
+    if (existingPhone) {
+      return res.status(400).json({
+        status: false,
+        message: "Staff with this phone number already exists",
+      });
+    }
+
     if (email) {
       const existingEmail = await Staff.findOne({ where: { email } });
       if (existingEmail) {
@@ -107,12 +121,14 @@ exports.addStaff = async (req, res) => {
       email,
       qualification,
       date_of_birth,
-      salary,
       date_of_join,
-      academicYearId,
+      academicYearId: academicYearId || req.context.academicYearId || null,
       emp_number,
       school_code,
       department_id,
+      bank_account_name,
+      bank_account_number,
+      ifsc_code,
       status: "inactive",
     });
 
@@ -132,13 +148,11 @@ exports.addStaff = async (req, res) => {
 
 exports.addStaffBulk = async (req, res) => {
   try {
-    let { school_id, staff } = req.body || {};
+    const { staff } = req.body || {};
+    const school_id = req.user?.school_id;
 
     if (!school_id) {
-      if (!req.user || !req.user.school_id) {
-        return res.status(401).json({ status: false, message: "school_id missing in token or request" });
-      }
-      school_id = req.user.school_id;
+      return res.status(401).json({ status: false, message: "school_id missing in token" });
     }
 
     const { Staff } = req.tenantModels;
@@ -169,6 +183,9 @@ exports.addStaffBulk = async (req, res) => {
           school_code: String(row.school_code).trim(),
           academicYearId: row.academicYearId || null,
           department_id: row.department_id || null,
+          bank_account_name: row.bank_account_name ? String(row.bank_account_name).trim() : null,
+          bank_account_number: row.bank_account_number ? String(row.bank_account_number).trim() : null,
+          ifsc_code: row.ifsc_code ? String(row.ifsc_code).trim() : null,
           status: "inactive",
         }));
 
@@ -192,6 +209,9 @@ exports.addStaffBulk = async (req, res) => {
           school_code: s.school_code.trim(),
           academicYearId: s.academicYearId || null,
           department_id: s.department_id || null,
+          bank_account_name: s.bank_account_name?.trim() || null,
+          bank_account_number: s.bank_account_number?.trim() || null,
+          ifsc_code: s.ifsc_code?.trim() || null,
           status: "inactive",
         }));
 
@@ -204,25 +224,54 @@ exports.addStaffBulk = async (req, res) => {
 
     const totalBeforeDedup = staffList.length;
 
-    const seen = new Set();
+    const seenEmp = new Set();
+    const seenPhone = new Set();
+    const seenEmail = new Set();
     staffList = staffList.filter(s => {
-      const key = `${s.school_id}|${s.emp_number}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
+      if (seenEmp.has(`${s.school_id}|${s.emp_number}`)) return false;
+      seenEmp.add(`${s.school_id}|${s.emp_number}`);
+      if (seenPhone.has(s.phone)) return false;
+      seenPhone.add(s.phone);
+      if (s.email) {
+        if (seenEmail.has(s.email)) return false;
+        seenEmail.add(s.email);
+      }
       return true;
     });
 
     const skippedInBatch = totalBeforeDedup - staffList.length;
 
+    const empNumbers = staffList.map(s => s.emp_number);
+    const phones = staffList.map(s => s.phone);
+    const emails = staffList.map(s => s.email).filter(Boolean);
+
     const existingRecords = await Staff.findAll({
-      attributes: ["emp_number"],
-      where: { emp_number: { [Op.in]: staffList.map(s => s.emp_number) } },
+      attributes: ["emp_number", "phone", "email"],
+      where: {
+        [Op.or]: [
+          { emp_number: { [Op.in]: empNumbers } },
+          { phone: { [Op.in]: phones } },
+          ...(emails.length ? [{ email: { [Op.in]: emails } }] : []),
+        ],
+      },
       raw: true,
     });
 
-    const existingEmpNumbers = new Set(existingRecords.map(r => r.emp_number));
+    const existingEmpNumbers = new Set();
+    const existingPhones = new Set();
+    const existingEmails = new Set();
+    for (const r of existingRecords) {
+      if (r.emp_number) existingEmpNumbers.add(r.emp_number);
+      if (r.phone) existingPhones.add(r.phone);
+      if (r.email) existingEmails.add(r.email);
+    }
 
-    const newStaff = staffList.filter(s => !existingEmpNumbers.has(s.emp_number));
+    const newStaff = staffList.filter(s => {
+      if (existingEmpNumbers.has(s.emp_number)) return false;
+      if (existingPhones.has(s.phone)) return false;
+      if (s.email && existingEmails.has(s.email)) return false;
+      return true;
+    });
 
     const skippedInDb = staffList.length - newStaff.length;
     const totalSkipped = skippedInBatch + skippedInDb;
@@ -246,104 +295,12 @@ exports.addStaffBulk = async (req, res) => {
   }
 };
 
-// exports.getStaff = async (req, res) => {
-//   try {
-//     const { filter, search } = req.query;
-//     const school_id = req.user.school_id;
-
-//     const { Staff, Leave } = req.tenantModels;
-
-//     const where = { school_id };
-
-//     if (filter === "teachers") {
-//       where.role = {
-//         [Op.iLike]: "%teacher%",
-//       };
-//     } else if (filter === "non-teaching") {
-//       where.role = {
-//         [Op.notILike]: "%teacher%",
-//       };
-//     } else if (filter === "leave-request") {
-//       const staffWithPendingLeaves = await Leave.findAll({
-//         attributes: ["staff_id"],
-//         where: { status: "pending" },
-//         group: ["staff_id"],
-//       });
-//       const staffIds = staffWithPendingLeaves.map((l) => l.staff_id);
-//       where.id = { [Op.in]: staffIds };
-//     }
-
-//     if (search) {
-//       where[Op.or] = [
-//         { name: { [Op.iLike]: `%${search}%` } },
-//         { phone: { [Op.iLike]: `%${search}%` } },
-//         { email: { [Op.iLike]: `%${search}%` } },
-//         { emp_number: { [Op.iLike]: `%${search}%` } },
-//       ];
-//     }
-
-//     const staffList = await Staff.findAll({
-//       where,
-//       order: [["createdAt", "DESC"]],
-//     });
-
-//     const staffData = await Promise.all(
-//       staffList.map(async (staff) => {
-//         const approvedLeaves = await Leave.findAll({
-//           attributes: ["total_days", "status"],
-//           where: { staff_id: staff.id },
-//         });
-
-//         const leavesTaken = approvedLeaves
-//           .filter((l) => l.status === "approved")
-//           .reduce((sum, l) => sum + l.total_days, 0);
-
-//         const leavesPending = approvedLeaves
-//           .filter((l) => l.status === "pending")
-//           .reduce((sum, l) => sum + l.total_days, 0);
-
-//         const totalLeaveEntitlement = 20;
-//         const leavesBalance = totalLeaveEntitlement - leavesTaken;
-
-//         return {
-//           id: staff.id,
-//           name: staff.name,
-//           phone: staff.phone,
-//           email: staff.email,
-//           role: staff.role,
-//           qualification: staff.qualification,
-//           salary: staff.salary,
-//           date_of_birth: staff.date_of_birth,
-//           date_of_join: staff.date_of_join,
-//           academicYearId: staff.academicYearId,
-//           emp_number: staff.emp_number,
-//           status: staff.status,
-//           leavesBalance,
-//           leavesTaken,
-//           leavesPending,
-//         };
-//       })
-//     );
-
-//     return res.status(200).json({
-//       status: true,
-//       count: staffData.length,
-//       data: staffData,
-//     });
-//   } catch (err) {
-//     console.error("Get Staff Error:", err);
-//     return res.status(500).json({
-//       status: false,
-//       message: "Internal Server Error",
-//     });
-//   }
-// };
 exports.getStaff = async (req, res) => {
   try {
     const { role, search } = req.query;
     const school_id = req.user.school_id;
 
-    const { Staff, Leave, Subject, Class, Section } = req.tenantModels;
+    const { Staff, Leave, Subject, Class, Section, StaffLeaveAllocation } = req.tenantModels;
 
     const where = {
       school_id,
@@ -362,6 +319,10 @@ exports.getStaff = async (req, res) => {
         { email: { [Op.iLike]: `%${search}%` } },
         { emp_number: { [Op.iLike]: `%${search}%` } },
       ];
+    }
+
+    if (req.context.academicYearId) {
+      where.academicYearId = req.context.academicYearId;
     }
 
     const staffList = await Staff.findAll({
@@ -392,6 +353,8 @@ exports.getStaff = async (req, res) => {
       }
     }
 
+    const leavesAllocationTotal = await StaffLeaveAllocation.sum("allocated_days");
+
     const staffData = await Promise.all(
       staffList.map(async (staff) => {
         const leaves = await Leave.findAll({
@@ -407,7 +370,7 @@ exports.getStaff = async (req, res) => {
           .filter((l) => l.status === "pending")
           .reduce((sum, l) => sum + Number(l.total_days), 0);
 
-        const totalLeaveEntitlement = 20;
+        const totalLeaveEntitlement = leavesAllocationTotal || 20;
         const leavesBalance = totalLeaveEntitlement - leavesTaken;
 
         const resolvedRole = roleMap[staff.role] || staff.role;
@@ -445,6 +408,9 @@ exports.getStaff = async (req, res) => {
           date_of_join: staff.date_of_join,
           status: staff.status,
           department: staff.department,
+          bank_account_name: staff.bank_account_name,
+          bank_account_number: staff.bank_account_number,
+          ifsc_code: staff.ifsc_code,
           leavesTaken,
           leavesPending,
           leavesBalance,
@@ -471,7 +437,7 @@ exports.getStaffById = async (req, res) => {
     const { id } = req.params;
     const school_id = req.user.school_id;
 
-    const { Staff, Leave, Subject, Class, Section } = req.tenantModels;
+    const { Staff, Leave, Subject, Class, Section, StaffLeaveAllocation } = req.tenantModels;
 
      const staff = await Staff.findOne({
        where: { id, school_id },
@@ -512,7 +478,7 @@ exports.getStaffById = async (req, res) => {
       .filter((l) => l.status === "pending")
       .reduce((sum, l) => sum + Number(l.total_days), 0);
 
-    const totalLeaveEntitlement = 20;
+    const totalLeaveEntitlement = (await StaffLeaveAllocation.sum("allocated_days")) || 20;
     const leavesBalance = totalLeaveEntitlement - leavesTaken;
 
     let assigned_classes_subjects = [];
@@ -549,6 +515,9 @@ exports.getStaffById = async (req, res) => {
         date_of_join: staff.date_of_join,
         status: staff.status,
         department: staff.department,
+        bank_account_name: staff.bank_account_name,
+        bank_account_number: staff.bank_account_number,
+        ifsc_code: staff.ifsc_code,
         leavesTaken,
         leavesPending,
         leavesBalance,
@@ -569,7 +538,7 @@ exports.getStaffDetailsById = async (req, res) => {
     const { id } = req.params;
     const school_id = req.user.school_id;
 
-    const { Staff, Leave, Subject, Class, Section } = req.tenantModels;
+    const { Staff, Leave, Subject, Class, Section, StaffLeaveAllocation } = req.tenantModels;
 
     const staff = await Staff.findOne({
       where: { id, school_id },
@@ -610,7 +579,7 @@ exports.getStaffDetailsById = async (req, res) => {
       .filter((l) => l.status === "pending")
       .reduce((sum, l) => sum + Number(l.total_days), 0);
 
-    const totalLeaveEntitlement = 20;
+    const totalLeaveEntitlement = (await StaffLeaveAllocation.sum("allocated_days")) || 20;
     const leavesBalance = totalLeaveEntitlement - leavesTaken;
 
     const isTeacher = roleName.toLowerCase().includes("teacher");
@@ -659,6 +628,9 @@ exports.getStaffDetailsById = async (req, res) => {
         date_of_join: staff.date_of_join,
         status: staff.status,
         department: staff.department,
+        bank_account_name: staff.bank_account_name,
+        bank_account_number: staff.bank_account_number,
+        ifsc_code: staff.ifsc_code,
         leavesTaken,
         leavesPending,
         leavesBalance,
@@ -737,6 +709,10 @@ exports.getStaffLoginStatus = async (req, res) => {
     const { search } = req.query;
 
     const where = { school_id };
+
+    if (req.context.academicYearId) {
+      where.academicYearId = req.context.academicYearId;
+    }
 
     if (search) {
       where[Op.or] = [

@@ -28,7 +28,7 @@ exports.addExamsTimetable = async (req, res) => {
       schoolWorkingDayId,
     } = req.body;
 
-    if (!class_id || !subject_id || !section_id || !examnameid || !exam_date || !start_time || !end_time || !academicYearId || !teacher_id) {
+    if (!class_id || !subject_id || !section_id || !examnameid || !exam_date || !start_time || !end_time || !academicYearId) {
       return res.status(400).json({ status: false, message: "All required fields must be provided" });
     }
 
@@ -106,7 +106,7 @@ const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 exports.getExamsTimetables = async (req, res) => {
   try {
-    const { class_id, subject_id, section_id, examnameid, exam_date, academicYearId, teacher_id, schoolWorkingDayId } = req.query;
+    const { class_id, subject_id, section_id, examnameid, exam_date, academicYearId: qAcademicYearId, teacher_id, schoolWorkingDayId } = req.query;
 
     const { ExamsTimetable } = req.tenantModels;
 
@@ -116,11 +116,12 @@ exports.getExamsTimetables = async (req, res) => {
     if (section_id) where.section_id = section_id;
     if (examnameid) where.examnameid = examnameid;
     if (exam_date) where.exam_date = exam_date;
-    if (academicYearId) {
-      if (!uuidRegex.test(academicYearId)) {
+    const ayId = qAcademicYearId || req.context.academicYearId;
+    if (ayId) {
+      if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
       }
-      where.academicYearId = academicYearId;
+      where.academicYearId = ayId;
     }
     if (teacher_id) where.teacher_id = teacher_id;
     if (schoolWorkingDayId) where.schoolWorkingDayId = schoolWorkingDayId;
@@ -432,7 +433,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
       fs.unlinkSync(filePath);
 
       const excelEntries = data
-        .filter(row => row.class_id && row.subject_id && row.section_id && row.examnameid && row.exam_date && row.start_time && row.end_time && row.academicYearId && row.teacher_id)
+        .filter(row => row.class_id && row.subject_id && row.section_id && row.examnameid && row.exam_date && row.start_time && row.end_time && row.academicYearId)
         .map(row => ({
           class_id: String(row.class_id).trim(),
           subject_id: String(row.subject_id).trim(),
@@ -443,7 +444,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
           end_time: String(row.end_time).trim(),
           room_no: row.room_no ? String(row.room_no).trim() : null,
           academicYearId: String(row.academicYearId).trim(),
-          teacher_id: String(row.teacher_id).trim(),
+          teacher_id: row.teacher_id ? String(row.teacher_id).trim() : null,
           schoolWorkingDayId: row.schoolWorkingDayId ? String(row.schoolWorkingDayId).trim() : null,
         }));
 
@@ -452,7 +453,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
 
     if (Array.isArray(examsTimetables)) {
       const manualEntries = examsTimetables
-        .filter(t => t.class_id && t.subject_id && t.section_id && t.examnameid && t.exam_date && t.start_time && t.end_time && t.academicYearId && t.teacher_id)
+        .filter(t => t.class_id && t.subject_id && t.section_id && t.examnameid && t.exam_date && t.start_time && t.end_time && t.academicYearId)
         .map(t => ({
           class_id: t.class_id.trim(),
           subject_id: t.subject_id.trim(),
@@ -463,7 +464,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
           end_time: t.end_time.trim(),
           room_no: t.room_no?.trim() || null,
           academicYearId: t.academicYearId.trim(),
-          teacher_id: t.teacher_id.trim(),
+          teacher_id: t.teacher_id?.trim() || null,
           schoolWorkingDayId: t.schoolWorkingDayId?.trim() || null,
         }));
 
@@ -471,7 +472,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
     }
 
     if (!entries.length) {
-      return res.status(400).json({ status: false, message: "No valid exam timetable data provided. Each row needs class_id, subject_id, section_id, examnameid, exam_date, start_time, end_time, academicYearId, and teacher_id." });
+      return res.status(400).json({ status: false, message: "No valid exam timetable data provided. Each row needs class_id, subject_id, section_id, examnameid, exam_date, start_time, end_time, and academicYearId." });
     }
 
     const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -631,6 +632,91 @@ exports.deleteExamsTimetable = async (req, res) => {
     });
   } catch (err) {
     console.error("Delete Exams Timetable Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+exports.getTodayExamTimetable = async (req, res) => {
+  try {
+    const { date } = req.query;
+    const examDate = date || new Date().toISOString().split("T")[0];
+
+    if (typeof examDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
+      return res.status(400).json({
+        status: false,
+        message: "Invalid date format. Use YYYY-MM-DD.",
+      });
+    }
+
+    const { ExamsTimetable } = req.tenantModels;
+
+    const exams = await ExamsTimetable.findAll({
+      where: { exam_date: examDate },
+      include: [
+        { model: req.tenantModels.Class, as: "class", attributes: ["id", "class_name"] },
+        { model: req.tenantModels.Section, as: "section", attributes: ["id", "sectionName"] },
+        { model: req.tenantModels.Subject, as: "subject", attributes: ["id", "subject_name"] },
+        { model: req.tenantModels.Exam, as: "exam", attributes: ["id", "exam_name"] },
+        { model: req.tenantModels.Staff, as: "teacher", attributes: ["id", "name"] },
+      ],
+      order: [["exam_date", "ASC"], ["start_time", "ASC"]],
+    });
+
+    if (!exams.length) {
+      return res.status(200).json({
+        status: true,
+        message: "No exams scheduled for the selected date.",
+        exam_date: examDate,
+        total_classes: 0,
+        total_exams: 0,
+        data: [],
+      });
+    }
+
+    const grouped = {};
+    for (const exam of exams) {
+      const classId = exam.class_id;
+      if (!grouped[classId]) {
+        grouped[classId] = {
+          class_id: classId,
+          class_name: exam.class ? exam.class.class_name : null,
+          total_exams: 0,
+          exams: [],
+        };
+      }
+      grouped[classId].exams.push({
+        id: exam.id,
+        section_id: exam.section_id,
+        section_name: exam.section ? exam.section.sectionName : null,
+        subject_id: exam.subject_id,
+        subject_name: exam.subject ? exam.subject.subject_name : null,
+        exam_id: exam.examnameid,
+        exam_name: exam.exam ? exam.exam.exam_name : null,
+        teacher_id: exam.teacher_id,
+        teacher_name: exam.teacher ? exam.teacher.name : null,
+        exam_date: exam.exam_date,
+        start_time: exam.start_time,
+        end_time: exam.end_time,
+        room_no: exam.room_no,
+      });
+      grouped[classId].total_exams++;
+    }
+
+    const data = Object.values(grouped);
+
+    return res.status(200).json({
+      status: true,
+      message: "Exam timetable fetched successfully.",
+      exam_date: examDate,
+      total_classes: data.length,
+      total_exams: exams.length,
+      data,
+    });
+  } catch (err) {
+    console.error("Get Today Exam Timetable Error:", err);
     return res.status(500).json({
       status: false,
       message: "Internal Server Error",

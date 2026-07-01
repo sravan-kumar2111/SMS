@@ -41,6 +41,21 @@ module.exports = (sequelize) => {
         type: DataTypes.FLOAT,
       },
 
+      bank_account_name: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
+
+      bank_account_number: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
+
+      ifsc_code: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
+
       // 🔹 Dates
       date_of_birth: {
         type: DataTypes.DATEONLY,

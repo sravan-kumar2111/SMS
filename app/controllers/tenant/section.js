@@ -4,7 +4,9 @@ const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 exports.createSection = async (req, res) => {
   try {
-    const { sectionName, classTeacherId, classId, academicYearId, totalStrength } = req.body;
+    const { sectionName, classTeacherId, classId, academicYearId: bodyAcademicYearId, totalStrength } = req.body;
+
+    const academicYearId = bodyAcademicYearId || req.context.academicYearId;
 
     if (!sectionName || !classId || !academicYearId) {
       return res.status(400).json({
@@ -20,7 +22,7 @@ exports.createSection = async (req, res) => {
       });
     }
 
-    const { Section, Staff } = req.tenantModels;
+    const { Section, Staff, Class } = req.tenantModels;
 
     let trimmedTeacherId = classTeacherId ? classTeacherId.trim() : null;
     if (trimmedTeacherId) {
@@ -29,6 +31,17 @@ exports.createSection = async (req, res) => {
         return res.status(400).json({
           status: false,
           message: "Class teacher not found with the provided ID",
+        });
+      }
+
+      const alreadyAssigned = await Section.findOne({
+        where: { classTeacherId: trimmedTeacherId },
+        include: [{ model: Class, as: "class", attributes: ["class_name"] }],
+      });
+      if (alreadyAssigned) {
+        return res.status(400).json({
+          status: false,
+          message: `This teacher is already assigned to section ${alreadyAssigned.sectionName} in class ${alreadyAssigned.class?.class_name || "N/A"}`,
         });
       }
     }
@@ -68,16 +81,17 @@ exports.createSection = async (req, res) => {
 
 exports.getSections = async (req, res) => {
   try {
-    const { academicYearId, classId, classTeacherId, sectionName, page: queryPage, limit: queryLimit } = req.query;
+    const { academicYearId: qAcademicYearId, classId, classTeacherId, sectionName, page: queryPage, limit: queryLimit } = req.query;
 
     const { Section, Class, Staff, Student } = req.tenantModels;
 
     const where = {};
-    if (academicYearId) {
-      if (!uuidRegex.test(academicYearId)) {
+    const ayId = qAcademicYearId || req.context.academicYearId;
+    if (ayId) {
+      if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
       }
-      where.academicYearId = academicYearId;
+      where.academicYearId = ayId;
     }
     if (classId) where.classId = classId;
     if (classTeacherId) where.classTeacherId = classTeacherId;
@@ -245,7 +259,7 @@ exports.updateSection = async (req, res) => {
       });
     }
 
-    const { Section } = req.tenantModels;
+    const { Section, Class } = req.tenantModels;
 
     const section = await Section.findByPk(id);
 
@@ -268,6 +282,19 @@ exports.updateSection = async (req, res) => {
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
         updates[field] = req.body[field];
+      }
+    }
+
+    if (updates.classTeacherId && updates.classTeacherId !== section.classTeacherId) {
+      const alreadyAssigned = await Section.findOne({
+        where: { classTeacherId: updates.classTeacherId, id: { [Op.ne]: id } },
+        include: [{ model: Class, as: "class", attributes: ["class_name"] }],
+      });
+      if (alreadyAssigned) {
+        return res.status(400).json({
+          status: false,
+          message: `This teacher is already assigned to section ${alreadyAssigned.sectionName} in class ${alreadyAssigned.class?.class_name || "N/A"}`,
+        });
       }
     }
 
@@ -361,27 +388,44 @@ exports.createSectionBulk = async (req, res) => {
       return res.status(400).json({ status: false, message: "No valid section data provided. Each row needs sectionName, classId, academicYearId, and totalStrength." });
     }
 
-    const totalBeforeDedup = entries.length;
+    const skippedRecords = [];
 
-    const seen = new Set();
-    entries = entries.filter(e => {
+    const seenKey = new Set();
+    const seenTeacher = new Set();
+    const afterBatchDedup = [];
+    for (const e of entries) {
       const key = `${e.sectionName}|${e.classId}|${e.academicYearId}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+      if (seenKey.has(key)) {
+        skippedRecords.push({ ...e, reason: "Duplicate section entry in the same request." });
+        continue;
+      }
+      seenKey.add(key);
+      if (e.classTeacherId) {
+        if (seenTeacher.has(e.classTeacherId)) {
+          skippedRecords.push({ ...e, reason: "Class teacher is already assigned." });
+          continue;
+        }
+        seenTeacher.add(e.classTeacherId);
+      }
+      afterBatchDedup.push(e);
+    }
 
-    const skippedInBatch = totalBeforeDedup - entries.length;
-
-    const orConditions = entries.map(e => ({
+    const orConditions = afterBatchDedup.map(e => ({
       sectionName: e.sectionName,
       classId: e.classId,
       academicYearId: e.academicYearId,
     }));
 
+    const allTeacherIds = afterBatchDedup.map(e => e.classTeacherId).filter(Boolean);
+
     const existingRecords = await Section.findAll({
-      attributes: ["sectionName", "classId", "academicYearId"],
-      where: { [Op.or]: orConditions },
+      attributes: ["sectionName", "classId", "academicYearId", "classTeacherId"],
+      where: {
+        [Op.or]: [
+          ...orConditions,
+          ...(allTeacherIds.length ? [{ classTeacherId: { [Op.in]: allTeacherIds } }] : []),
+        ],
+      },
       raw: true,
     });
 
@@ -389,27 +433,84 @@ exports.createSectionBulk = async (req, res) => {
       existingRecords.map(r => `${r.sectionName}|${r.classId}|${r.academicYearId}`)
     );
 
-    const newEntries = entries.filter(e => !existingKeys.has(`${e.sectionName}|${e.classId}|${e.academicYearId}`));
+    const assignedTeachers = new Set(
+      existingRecords.map(r => r.classTeacherId).filter(Boolean)
+    );
 
-    const skippedInDb = entries.length - newEntries.length;
-    const totalSkipped = skippedInBatch + skippedInDb;
+    const newEntries = [];
+    for (const e of afterBatchDedup) {
+      if (existingKeys.has(`${e.sectionName}|${e.classId}|${e.academicYearId}`)) {
+        skippedRecords.push({ ...e, reason: "Section already exists for this class and academic year." });
+        continue;
+      }
+      if (e.classTeacherId && assignedTeachers.has(e.classTeacherId)) {
+        skippedRecords.push({ ...e, reason: "Class teacher is already assigned." });
+        continue;
+      }
+      newEntries.push(e);
+    }
 
     if (!newEntries.length) {
-      return res.status(200).json({ status: true, message: `All ${totalSkipped} section(s) already exist.`, inserted: 0, skipped: totalSkipped });
+      return res.status(200).json({
+        status: true,
+        message: "Bulk section creation completed.",
+        inserted: 0,
+        skipped: skippedRecords.length,
+        data: [],
+        skippedRecords,
+      });
     }
 
     const created = await Section.bulkCreate(newEntries);
 
     return res.status(201).json({
       status: true,
-      message: `${created.length} section(s) added successfully.`,
+      message: "Bulk section creation completed.",
       inserted: created.length,
-      skipped: totalSkipped,
+      skipped: skippedRecords.length,
       data: created,
+      skippedRecords,
     });
   } catch (err) {
     console.error("Bulk Add Section Error:", err);
     return res.status(500).json({ status: false, message: "Internal Server Error", error: err.message });
+  }
+};
+
+exports.getUnassignedTeachers = async (req, res) => {
+  try {
+    const { Section, Staff } = req.tenantModels;
+
+    const assigned = await Section.findAll({
+      attributes: ["classTeacherId"],
+      where: { classTeacherId: { [Op.ne]: null } },
+      raw: true,
+    });
+
+    const assignedIds = [...new Set(assigned.map(r => r.classTeacherId).filter(Boolean))];
+
+    const teachers = assignedIds.length
+      ? await Staff.findAll({
+          where: { id: { [Op.notIn]: assignedIds } },
+          attributes: ["id", "name", "email", "phone"],
+          order: [["name", "ASC"]],
+        })
+      : await Staff.findAll({
+          attributes: ["id", "name", "email", "phone"],
+          order: [["name", "ASC"]],
+        });
+
+    return res.status(200).json({
+      status: true,
+      count: teachers.length,
+      data: teachers,
+    });
+  } catch (err) {
+    console.error("Get Unassigned Teachers Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
   }
 };
 

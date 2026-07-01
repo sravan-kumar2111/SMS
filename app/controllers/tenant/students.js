@@ -340,7 +340,7 @@ exports.addStudent = async (req, res) => {
       admission_number,
       admission_date,
       school_code,
-      academicYearId,
+      academicYearId: academicYearId || req.context.academicYearId || null,
       status: "active",
     });
 
@@ -388,11 +388,12 @@ exports.getStudents = async (req, res) => {
     const where = { school_id };
     if (class_id) where.class_id = class_id;
     if (sectionId) where.sectionId = sectionId;
-    if (academicYearId) {
-      if (!uuidRegex.test(academicYearId)) {
+    const ayId = academicYearId || req.context.academicYearId;
+    if (ayId) {
+      if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
       }
-      where.academicYearId = academicYearId;
+      where.academicYearId = ayId;
     }
     if (status) where.status = status;
     if (gender) where.gender = gender;
@@ -768,6 +769,7 @@ exports.getStudentsByTeacherId = async (req, res) => {
 
     const studentWhere = {
       status: "active",
+      ...(req.context.academicYearId ? { academicYearId: req.context.academicYearId } : {}),
       [Op.or]: pairs.map((p) => ({
         class_id: p.class_id,
         sectionId: p.section_id,

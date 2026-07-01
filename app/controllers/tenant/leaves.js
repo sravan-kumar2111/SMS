@@ -103,6 +103,7 @@ exports.getLeaves = async (req, res) => {
     if (staff_id) where.staff_id = staff_id;
     if (leave_type) where.leave_type = leave_type;
     if (status) where.status = status;
+    if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
 
     const leaves = await Leave.findAll({
       where,
@@ -137,6 +138,51 @@ exports.getLeaves = async (req, res) => {
   }
 };
 
+
+exports.getPendingLeaves = async (req, res) => {
+  try {
+    const { staff_id, leave_type, school_code, academicYearId: qAcademicYearId } = req.query;
+
+    const { Leave } = req.tenantModels;
+
+    const where = { status: "pending" };
+    if (staff_id) where.staff_id = staff_id;
+    if (leave_type) where.leave_type = leave_type;
+    if (school_code) where.school_code = school_code;
+    const ayId = qAcademicYearId || req.context.academicYearId;
+    if (ayId) where.academicYearId = ayId;
+
+    const leaves = await Leave.findAll({
+      where,
+      include: [
+        {
+          model: req.tenantModels.Staff,
+          as: "staff",
+          attributes: ["id", "name", "email", "phone"],
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    const data = leaves.map((l) => {
+      const plain = l.get({ plain: true });
+      plain.staff_name = plain.staff?.name || null;
+      return plain;
+    });
+
+    return res.status(200).json({
+      status: true,
+      count: data.length,
+      data,
+    });
+  } catch (err) {
+    console.error("Get Pending Leaves Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
 
 exports.getLeaveById = async (req, res) => {
   try {

@@ -92,7 +92,7 @@ const holiday_days = attendanceRecords.filter(
 // Treat any remaining days as absent
 const absent_days =
   daysInMonth - present_days - leave_days - holiday_days;
-    const monthly_salary = Number(staff.salary || 0);
+    const monthly_salary = Number(payroll.salary || staff.salary || 0);
     const dailySalary = daysInMonth > 0 ? monthly_salary / daysInMonth : 0;
 
     const hra = Number(payroll.hra || 0);
@@ -222,7 +222,7 @@ exports.getAllPayslips = async (req, res) => {
     const limit = Number(req.query.limit) || 10;
     const offset = (page - 1) * limit;
 
-    const { month, year, staff_id, payment_status } = req.query;
+    const { month, year, staff_id, payment_status, academicYearId: qAcademicYearId } = req.query;
 
     const { Payslip, Staff } = req.tenantModels;
 
@@ -232,6 +232,8 @@ exports.getAllPayslips = async (req, res) => {
     if (year) where.year = Number(year);
     if (staff_id) where.staff_id = staff_id;
     if (payment_status) where.payment_status = payment_status;
+    const ayId = qAcademicYearId || req.context.academicYearId;
+    if (ayId) where.academicYearId = ayId;
 
     const { count, rows } = await Payslip.findAndCountAll({
       where,
@@ -522,8 +524,11 @@ exports.getPayslipsByStaff = async (req, res) => {
       return res.status(404).json({ status: false, message: "Staff not found" });
     }
 
+    const payslipWhere = { staff_id };
+    if (req.context.academicYearId) payslipWhere.academicYearId = req.context.academicYearId;
+
     const payslips = await Payslip.findAll({
-      where: { staff_id },
+      where: payslipWhere,
       include: [
         {
           model: Staff,
@@ -656,7 +661,7 @@ exports.generateBulkPayslips = async (req, res) => {
     for (const staff of activeStaff) {
       const payroll = await Payroll.findOne({ where: { staff_id: staff.id } }) || {};
 
-      const monthly_salary = Number(staff.salary || 0);
+    const monthly_salary = Number(payroll.salary || staff.salary || 0);
       const hra = Number(payroll.hra || 0);
       const transport_allowance = Number(payroll.transport_allowance || 0);
       const other_allowance = Number(payroll.other_allowance || 0);
@@ -788,14 +793,15 @@ exports.getPayrollHistory = async (req, res) => {
 
 exports.getMonthlyPaidPayroll = async (req, res) => {
   try {
-    let { month, year } = req.query;
+    let { month, academicYearId } = req.query;
 
     const { Payslip } = req.tenantModels;
 
-    if (!month || !year) {
-      const now = new Date();
-      month = now.getMonth() + 1;
-      year = now.getFullYear();
+    if (!month || !academicYearId) {
+      return res.status(400).json({
+        status: false,
+        message: "month and academicYearId are required",
+      });
     }
 
     const result = await Payslip.findOne({
@@ -807,7 +813,7 @@ exports.getMonthlyPaidPayroll = async (req, res) => {
       ],
       where: {
         month: parseInt(month),
-        year: parseInt(year),
+        academicYearId,
         payment_status: "Paid",
       },
       raw: true,
@@ -818,7 +824,7 @@ exports.getMonthlyPaidPayroll = async (req, res) => {
       message: "Monthly paid payroll fetched successfully",
       data: {
         month: parseInt(month),
-        year: parseInt(year),
+        academicYearId,
         total_paid: Number(result?.total_paid || 0),
       },
     });

@@ -11,6 +11,7 @@ exports.addPayroll = async (req, res) => {
       transport_allowance,
       tds_monthly,
       other_allowance,
+      salary,
       effective_from,
       academicYearId,
     } = req.body;
@@ -22,7 +23,7 @@ exports.addPayroll = async (req, res) => {
     const { Payroll, Staff } = req.tenantModels;
 
     const staff = await Staff.findByPk(staff_id, {
-      attributes: ["id", "name", "role", "salary"],
+      attributes: ["id", "name", "role"],
     });
 
     if (!staff) {
@@ -37,11 +38,12 @@ exports.addPayroll = async (req, res) => {
       transport_allowance,
       tds_monthly,
       other_allowance,
+      salary,
       effective_from,
       academicYearId,
     });
 
-    const base_salary = Number(staff.salary || 0);
+    const base_salary = Number(salary || 0);
     const hraAmt = Number(hra || 0);
     const transportAmt = Number(transport_allowance || 0);
     const otherAmt = Number(other_allowance || 0);
@@ -93,6 +95,7 @@ exports.getPayrolls = async (req, res) => {
 
     const where = {};
     if (staff_id) where.staff_id = staff_id;
+    if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
 
     const offset = (Number(page) - 1) * Number(limit);
     const { count, rows } = await Payroll.findAndCountAll({
@@ -100,7 +103,7 @@ exports.getPayrolls = async (req, res) => {
       include: [{
         model: Staff,
         as: "staff",
-        attributes: ["id", "name", "role", "salary"],
+        attributes: ["id", "name", "role"],
         required: false,
       }],
       order: [["createdAt", "DESC"]],
@@ -110,7 +113,7 @@ exports.getPayrolls = async (req, res) => {
     });
 
     const data = rows.map((p) => {
-      const base_salary = Number(p.staff?.salary || 0);
+      const base_salary = Number(p.salary || 0);
       const pfAmt = Number(((Number(p.pf_percentage || 0) / 100) * base_salary).toFixed(2));
       const hraAmt = Number(p.hra || 0);
       const transportAmt = Number(p.transport_allowance || 0);
@@ -137,6 +140,7 @@ exports.getPayrolls = async (req, res) => {
         gross_salary,
         total_deduction,
         net_salary,
+        salary: p.salary,
         effective_from: p.effective_from,
         academicYearId: p.academicYearId,
       };
@@ -169,7 +173,7 @@ exports.getPayrollById = async (req, res) => {
       include: [{
         model: Staff,
         as: "staff",
-        attributes: ["id", "name", "role", "salary"],
+        attributes: ["id", "name", "role"],
       }],
     });
 
@@ -180,7 +184,7 @@ exports.getPayrollById = async (req, res) => {
       });
     }
 
-    const base_salary = Number(payroll.staff?.salary || 0);
+    const base_salary = Number(payroll.salary || 0);
     const pfAmt = Number(((Number(payroll.pf_percentage || 0) / 100) * base_salary).toFixed(2));
     const hraAmt = Number(payroll.hra || 0);
     const transportAmt = Number(payroll.transport_allowance || 0);
@@ -210,6 +214,7 @@ exports.getPayrollById = async (req, res) => {
         gross_salary,
         total_deduction,
         net_salary,
+        salary: payroll.salary,
         effective_from: payroll.effective_from,
         academicYearId: payroll.academicYearId,
       },

@@ -55,6 +55,7 @@ exports.markStaffAttendance = async (req, res) => {
           working_day: working_day !== undefined ? working_day : true,
           school_code,
           remarks,
+          academicYearId: req.context.academicYearId || null,
         });
 
         created.push(newAttendance);
@@ -89,6 +90,7 @@ exports.getStaffAttendance = async (req, res) => {
     if (date) where.date = date;
     if (status) where.status = status;
     if (school_code) where.school_code = school_code;
+    if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
 
     if (start_date && end_date) {
       where.date = { [Op.between]: [start_date, end_date] };

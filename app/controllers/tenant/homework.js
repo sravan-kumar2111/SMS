@@ -12,7 +12,7 @@ exports.addHomework = async (req, res) => {
       submission_date,
       attachments,
       is_published,
-      academicYearId,
+      academicYearId: bodyAcademicYearId,
     } = req.body;
 
     if (!teacher_id || !title || !description || !submission_date) {
@@ -29,7 +29,7 @@ exports.addHomework = async (req, res) => {
       title,
       description,
       submission_date,
-      academicYearId,
+      academicYearId: bodyAcademicYearId || req.context.academicYearId || null,
       attachments: attachments || [],
       is_published: is_published || false,
     });
@@ -154,6 +154,7 @@ exports.getHomeworkByClass = async (req, res) => {
 
     if (section_id) where.section_id = section_id;
     if (subject_id) where.subject_id = subject_id;
+    if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
 
     if (start_date && end_date) {
       where.submission_date = { [Op.between]: [start_date, end_date] };
@@ -256,6 +257,7 @@ exports.getHomeworks = async (req, res) => {
     if (class_id) where.class_id = class_id;
     if (subject_id) where.subject_id = subject_id;
     if (teacher_id) where.teacher_id = teacher_id;
+    if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
     if (is_published !== undefined) {
       where.is_published = is_published === "true";
     }

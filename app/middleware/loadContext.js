@@ -75,12 +75,16 @@ async function buildContext(organization_id, userId, userType) {
     }
   }
 
+  // If user has an academicYearId in DB (from last selection), use it
+  let academicYearId = tenantUser?.academicYearId || null;
+
   const context = {
     organization_id: org.id,
     school_id: tenantUser?.school_id || org.id,
     db_name: org.db_name,
     role: role ? { id: role.id, name: role.name } : null,
     permissions,
+    academicYearId,
   };
 
   try {
@@ -123,6 +127,11 @@ module.exports = async (req, res, next) => {
      }
 
     const context = JSON.parse(cached);
+
+    // Allow X-Academic-Year header to override cached value
+    if (req.headers["x-academic-year"]) {
+      context.academicYearId = req.headers["x-academic-year"];
+    }
 
     // 🔥 IMPORTANT FIX (await is REQUIRED)
     const sequelize = connectTenant(context.db_name);

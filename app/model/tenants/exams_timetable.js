@@ -47,7 +47,7 @@ module.exports = (sequelize) => {
       },
       teacher_id: {
         type: DataTypes.UUID,
-        allowNull: false,
+        allowNull: true,
       },
 
       schoolWorkingDayId: {

@@ -131,6 +131,15 @@ module.exports = async (sequelize) => {
       `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS salary FLOAT;`
     );
     await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS bank_account_name VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS ifsc_code VARCHAR(255);`
+    );
+    await sequelize.query(
       `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS class_teacher_of VARCHAR(255);`
     );
     await sequelize.query(
@@ -151,6 +160,9 @@ module.exports = async (sequelize) => {
     await sequelize.query(
       `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS teacher_id UUID;`
     );
+    await sequelize.query(
+      `ALTER TABLE exams_timetables ALTER COLUMN teacher_id DROP NOT NULL;`
+    ).catch(() => {});
     try {
       const [tableExists] = await sequelize.query(
         `SELECT 1 FROM information_schema.tables WHERE table_name='timetables'`
@@ -289,9 +301,6 @@ module.exports = async (sequelize) => {
       `ALTER TABLE classes ADD COLUMN IF NOT EXISTS classteacherid UUID;`
     );
     await sequelize.query(
-      `ALTER TABLE fees ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
-    );
-    await sequelize.query(
       `ALTER TABLE fee_concessions ADD COLUMN IF NOT EXISTS student_id UUID;`
     );
     await sequelize.query(
@@ -379,9 +388,6 @@ module.exports = async (sequelize) => {
         "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
         "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
       );`
-    );
-    await sequelize.query(
-      `ALTER TABLE fee_heads ADD COLUMN IF NOT EXISTS student_id UUID;`
     );
     await sequelize.query(
       `ALTER TABLE transport_fees ADD COLUMN IF NOT EXISTS feehead_id UUID;`
@@ -524,6 +530,35 @@ module.exports = async (sequelize) => {
     console.error("Staff last_login migration warning:", staffLoginMigrateErr.message);
   }
 
+  // Ensure phone uniqueness in staffs — handles existing duplicates gracefully
+  try {
+    const [{ exists }] = await sequelize.query(
+      `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'staffs_phone_unique' AND relkind = 'i') AS exists;`,
+      { type: sequelize.QueryTypes.SELECT }
+    );
+    if (!exists) {
+      // Free duplicate phones by suffixing with a unique marker (keep the oldest one per phone)
+      await sequelize.query(`
+        WITH dupes AS (
+          SELECT id, phone, ROW_NUMBER() OVER (
+            PARTITION BY phone ORDER BY "createdAt" ASC, id ASC
+          ) AS rn
+          FROM staffs
+          WHERE phone IS NOT NULL
+        )
+        UPDATE staffs
+        SET phone = staffs.phone || '_dup_' || REPLACE(staffs.id::text, '-', '')
+        FROM dupes
+        WHERE staffs.id = dupes.id AND dupes.rn > 1;
+      `);
+      await sequelize.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS staffs_phone_unique ON staffs (phone);`
+      );
+    }
+  } catch (phoneIdxErr) {
+    console.error("Staff phone index warning:", phoneIdxErr.message);
+  }
+
   // Cleanup orphaned enum types from old payments schema
   try {
     await sequelize.query(`DROP TYPE IF EXISTS "enum_payments_payment_mode";`);
@@ -538,6 +573,7 @@ module.exports = async (sequelize) => {
   } catch (_) {}
   try {
     await sequelize.query(`ALTER TABLE payrolls ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+    await sequelize.query(`ALTER TABLE payrolls ADD COLUMN IF NOT EXISTS salary FLOAT;`);
   } catch (_) {}
 
   // Migrate payslips table — add columns from new model that old table may lack

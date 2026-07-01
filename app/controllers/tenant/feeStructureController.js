@@ -21,6 +21,17 @@ exports.createFeeStructure = async (req, res) => {
       return res.status(404).json({ status: false, message: "Fee head not found" });
     }
 
+    const existing = await FeeStructure.findOne({
+      where: { feeHeadId, academicYearId, classId, sectionId },
+      attributes: ["id"],
+    });
+    if (existing) {
+      return res.status(409).json({
+        status: false,
+        message: "Fee structure already exists for this fee head, academic year, class, and section",
+      });
+    }
+
     const structure = await FeeStructure.create({
       feeHeadId, academicYearId, classId, sectionId, amount, dueDate,
       isMandatory: isMandatory !== undefined ? isMandatory : true,

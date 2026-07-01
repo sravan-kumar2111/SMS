@@ -258,18 +258,55 @@ exports.getAcademicYearDashboard = async (req, res) => {
       FeeTransaction.sum("paidAmount", { where: whereAY }),
     ]);
 
+    const allZero = !totalStudents && !totalStaffs && !totalClasses && !totalSubjects && !totalExams && !totalResults && !totalAttendanceRecords && !totalFeeCollections;
+
+    const response = {
+      totalStudents,
+      totalStaffs,
+      totalClasses,
+      totalSubjects,
+      totalExams,
+      totalResults,
+      totalAttendanceRecords,
+      totalFeeCollections: totalFeeCollections || 0,
+    };
+
+    if (allZero) {
+      const [
+        allStudents,
+        allStaffs,
+        allClasses,
+        allSubjects,
+        allExams,
+        allResults,
+        allAttendanceRecords,
+        allFeeCollections,
+      ] = await Promise.all([
+        Student.count(),
+        Staff.count(),
+        Class.count(),
+        Subject.count(),
+        ExamsTimetable.count(),
+        Result.count(),
+        Attendance.count(),
+        FeeTransaction.sum("paidAmount"),
+      ]);
+
+      response.unfilteredTotals = {
+        totalStudents: allStudents,
+        totalStaffs: allStaffs,
+        totalClasses: allClasses,
+        totalSubjects: allSubjects,
+        totalExams: allExams,
+        totalResults: allResults,
+        totalAttendanceRecords: allAttendanceRecords,
+        totalFeeCollections: allFeeCollections || 0,
+      };
+    }
+
     return res.status(200).json({
       status: true,
-      data: {
-        totalStudents,
-        totalStaffs,
-        totalClasses,
-        totalSubjects,
-        totalExams,
-        totalResults,
-        totalAttendanceRecords,
-        totalFeeCollections: totalFeeCollections || 0,
-      },
+      data: response,
     });
   } catch (err) {
     console.error("AcademicYear Dashboard Error:", err);
@@ -522,6 +559,59 @@ exports.getResultsByAcademicYear = async (req, res) => {
   } catch (err) {
     console.error("Get Results By AcademicYear Error:", err);
     return res.status(500).json({ status: false, message: "Internal Server Error" });
+  }
+};
+
+exports.selectAcademicYear = async (req, res) => {
+  try {
+    const { academicYearId } = req.body;
+
+    if (!academicYearId || !uuidRegex.test(academicYearId)) {
+      return res.status(400).json({
+        status: false,
+        message: "Valid academicYearId is required",
+      });
+    }
+
+    const { AcademicYear } = req.tenantModels;
+    const academicYear = await AcademicYear.findByPk(academicYearId, {
+      attributes: ["id", "yearName", "startDate", "endDate"],
+    });
+
+    if (!academicYear) {
+      return res.status(404).json({
+        status: false,
+        message: "Academic year not found",
+      });
+    }
+
+    // Update Redis context with new academicYearId
+    const redisClient = require("../../../config/redis");
+    const cacheKey = `tenant_ctx:${req.context.organization_id}:${req.user.id}`;
+    const cached = await redisClient.get(cacheKey);
+    if (cached) {
+      const context = JSON.parse(cached);
+      context.academicYearId = academicYearId;
+      await redisClient.set(cacheKey, JSON.stringify(context), { EX: 60 * 60 * 24 });
+    }
+
+    // Also update req.context for this request
+    req.context.academicYearId = academicYearId;
+
+    return res.status(200).json({
+      status: true,
+      message: "Academic year selected successfully",
+      data: {
+        id: academicYear.id,
+        yearName: academicYear.yearName,
+      },
+    });
+  } catch (err) {
+    console.error("Select AcademicYear Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
   }
 };
 

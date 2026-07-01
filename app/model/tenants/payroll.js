@@ -45,6 +45,11 @@ module.exports = (sequelize) => {
         allowNull: true,
       },
 
+      salary: {
+        type: DataTypes.FLOAT,
+        allowNull: true,
+      },
+
       effective_from: {
         type: DataTypes.DATEONLY,
         allowNull: true,

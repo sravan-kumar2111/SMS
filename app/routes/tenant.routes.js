@@ -175,6 +175,7 @@ router.get("/getmonthlypaidpayroll", auth, loadContext, payslipController.getMon
 
 // Leaves
 router.get("/leavebalance", auth, loadContext, leaveController.getLeaveBalance);
+router.get("/getpendingleaves", auth, loadContext, leaveController.getPendingLeaves);
 router.get("/getallleaves", auth, loadContext, leaveController.getLeaves);
 router.get("/getleaveById/:id", auth, loadContext, leaveController.getLeaveById);
 router.post("/createleaves", auth, loadContext, leaveController.addLeave);
@@ -230,6 +231,7 @@ router.get("/totalperiodsperweek", auth, loadContext, timetableController.getTot
 router.get("/getteachinghours", auth, loadContext, timetableController.getTeachingHours);
 router.get("/getfreeperiods", auth, loadContext, timetableController.getFreePeriods);
 router.get("/getteacherTodayTimetable", auth, loadContext, timetableController.getTeacherTodayTimetable);
+router.get("/remaining-periods", auth, loadContext, timetableController.getRemainingPeriodsByClassSection);
 
 // Exams
 router.post("/createexam", auth, loadContext, examController.addExam);
@@ -247,6 +249,7 @@ router.put("/updateexams-timetableById/:id", auth, loadContext, examsTimetableCo
 router.delete("/deleteexams-timetableById/:id", auth, loadContext, examsTimetableController.deleteExamsTimetable);
 router.get("/getexam-subjects", auth, loadContext, examsTimetableController.getExamSubjects);
 router.get("/examtimetableByTeacherId/:teacherId", auth, loadContext, examsTimetableController.getExamsTimetableByTeacherId);
+router.get("/todayexamtimetable", auth, loadContext, examsTimetableController.getTodayExamTimetable);
 
 // Complaints
 router.get("/getallcomplaints", auth, loadContext, complaintController.getComplaints);
@@ -337,6 +340,7 @@ router.post("/generateReport", auth, loadContext, accountantReportController.gen
 router.delete("/deletereport/:id", auth, loadContext, accountantReportController.deleteReport);
 
 // Academic Years
+router.patch("/academic-years/select", auth, loadContext, academicYearController.selectAcademicYear);
 router.post("/academic-years", auth, loadContext, academicYearController.createAcademicYear);
 router.get("/getallacademicyears", auth, loadContext, academicYearController.getAllAcademicYears);
 router.get("/getacademicyearById/:id", auth, loadContext, academicYearController.getAcademicYearById);
@@ -358,6 +362,7 @@ router.post("/section/bulk", auth, loadContext, upload.single("file"), sectionCo
 router.get("/getallsections", auth, loadContext, sectionController.getSections);
 router.get("/getsections/:id", auth, loadContext, sectionController.getSectionById);
 router.get("/getsectionstrength/:sectionId", auth, loadContext, sectionController.getSectionStrength);
+router.get("/getunassignedteachers", auth, loadContext, sectionController.getUnassignedTeachers);
 router.put("/updatesection/:id", auth, loadContext, sectionController.updateSection);
 router.delete("/deletesection/:id", auth, loadContext, sectionController.deleteSection);
 
