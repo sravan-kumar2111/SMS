@@ -322,6 +322,7 @@ exports.getMonthlyAttendanceByStudentId = async (req, res) => {
     }
 
     const { Attendance } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
 
     const startDate = `${year}-${String(month).padStart(2, "0")}-01`;
     const endDate = new Date(year, Number(month), 0).toISOString().split("T")[0];
@@ -330,6 +331,7 @@ exports.getMonthlyAttendanceByStudentId = async (req, res) => {
       studentId,
       date: { [Op.between]: [startDate, endDate] },
     };
+    if (academicYearId) where.academicYearId = academicYearId;
 
     const records = await Attendance.findAll({ where, order: [["date", "ASC"]] });
 
@@ -375,11 +377,13 @@ exports.getWeeklyAttendanceByStudentId = async (req, res) => {
     }
 
     const { Attendance } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
 
     const where = {
       studentId,
       date: { [Op.between]: [start_date, end_date] },
     };
+    if (academicYearId) where.academicYearId = academicYearId;
 
     const records = await Attendance.findAll({ where, order: [["date", "ASC"]] });
 
@@ -796,6 +800,7 @@ exports.getClassRoster = async (req, res) => {
 exports.getStudentAttendancePercentage = async (req, res) => {
   try {
     const { studentId, class_id, section_id, start_date, end_date } = req.query;
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
 
     const { Attendance } = req.tenantModels;
 
@@ -803,6 +808,7 @@ exports.getStudentAttendancePercentage = async (req, res) => {
     if (studentId) where.studentId = studentId;
     if (class_id) where.class_id = class_id;
     if (section_id) where.section_id = section_id;
+    if (academicYearId) where.academicYearId = academicYearId;
     if (start_date && end_date) {
       where.date = { [Op.between]: [start_date, end_date] };
     }
@@ -851,8 +857,10 @@ exports.getTeacherClassAttendance = async (req, res) => {
     }
 
     const { Attendance } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
 
     const where = { teacher_id: teacherId };
+    if (academicYearId) where.academicYearId = academicYearId;
     if (start_date && end_date) {
       where.date = { [Op.between]: [start_date, end_date] };
     }

@@ -51,7 +51,7 @@ exports.getDepartments = async (req, res) => {
     const limit = parseInt(req.query.limit) || 50;
     const offset = (page - 1) * limit;
     const search = req.query.search || "";
-    const academicYearId = req.query.academicYearId || "";
+    const academicYearId = req.query.academicYearId || req.context.academicYearId || "";
 
     const where = {};
     if (search) {

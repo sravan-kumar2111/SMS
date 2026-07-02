@@ -37,6 +37,7 @@ const reportController = require("../controllers/tenant/reports");
 const schoolWorkingDayController = require("../controllers/tenant/schoolWorkingDay");
 const accountantReportController = require("../controllers/tenant/accountantReport");
 const academicYearController = require("../controllers/tenant/academicYear");
+const studentPromotionController = require("../controllers/tenant/studentPromotion");
 const sectionController = require("../controllers/tenant/section");
 const examController = require("../controllers/tenant/exams");
 const homeworkSubmissionController = require("../controllers/tenant/homeworkSubmission");
@@ -355,6 +356,13 @@ router.get("/getacademicyearattendance/:id", auth, loadContext, academicYearCont
 router.get("/getexamsbyacademicyear/:id", auth, loadContext, academicYearController.getExamsByAcademicYear);
 router.get("/getresultsbyacademicyear/:id", auth, loadContext, academicYearController.getResultsByAcademicYear);
 router.get("/getfeesbyacademicyear/:id", auth, loadContext, academicYearController.getFeesByAcademicYear);
+
+// Carry Forward
+router.post("/carryforwardpreview", auth, loadContext, academicYearController.carryForwardPreview);
+router.post("/carryforwardexecute", auth, loadContext, academicYearController.carryForwardExecute);
+
+// Student Promotions
+router.post("/student-promotions", auth, loadContext, studentPromotionController.promoteStudents);
 
 // Sections
 router.post("/createsections", auth, loadContext, sectionController.createSection);

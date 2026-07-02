@@ -51,7 +51,6 @@ module.exports = (sequelize) => {
       },
       admission_number: {
         type: DataTypes.STRING,
-        unique: true,
         allowNull: true,
       },
       admission_date: {
@@ -85,7 +84,7 @@ module.exports = (sequelize) => {
       indexes: [
         {
           unique: true,
-          fields: ["admission_number"],
+          fields: ["admission_number", "academicYearId"],
         },
         {
           fields: ["school_code"],

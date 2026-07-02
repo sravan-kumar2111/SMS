@@ -111,34 +111,37 @@ module.exports = async (req, res, next) => {
       });
     }
 
-     const cacheKey = `tenant_ctx:${organization_id}:${userId}`;
-     let cached;
-     try {
-       cached = await redisClient.get(cacheKey);
-     } catch (redisErr) {
-       console.error("❌ Redis get failed:", redisErr.message);
-     }
-
-     if (!cached) {
-        const { context, sequelize, tenantModels } = await buildContext(organization_id, userId, req.user.type);
-       req.context = context;
-       req.tenantModels = tenantModels;
-       return next();
-     }
-
-    const context = JSON.parse(cached);
-
-    // Allow X-Academic-Year header to override cached value
-    if (req.headers["x-academic-year"]) {
-      context.academicYearId = req.headers["x-academic-year"];
+    const cacheKey = `tenant_ctx:${organization_id}:${userId}`;
+    let cached;
+    try {
+      cached = await redisClient.get(cacheKey);
+    } catch (redisErr) {
+      console.error("❌ Redis get failed:", redisErr.message);
     }
 
-    // 🔥 IMPORTANT FIX (await is REQUIRED)
-    const sequelize = connectTenant(context.db_name);
-    const tenantModels = await defineTenantModels(sequelize);
+    let context, sequelize, tenantModels;
+
+    if (!cached) {
+      ({ context, sequelize, tenantModels } = await buildContext(organization_id, userId, req.user.type));
+    } else {
+      context = JSON.parse(cached);
+      sequelize = connectTenant(context.db_name);
+      tenantModels = await defineTenantModels(sequelize);
+    }
+
+    // The x-academic-year-id header (preferred) or legacy x-academic-year header is the
+    // single source of truth for which academic year this request operates on — applied
+    // on every request, cache hit or miss, so switching academic years never silently
+    // falls back to a stale cached/DB-stored value.
+    const headerAcademicYearId = req.headers["x-academic-year-id"] || req.headers["x-academic-year"];
+    if (headerAcademicYearId) {
+      context.academicYearId = headerAcademicYearId;
+    }
 
     req.context = context;
-    req.tenantModels = tenantModels; // ✅ NOW AVAILABLE
+    req.tenantModels = tenantModels;
+    req.academicYearId = context.academicYearId;
+    req.schoolId = context.school_id || context.organization_id;
 
     next();
   } catch (err) {

@@ -63,7 +63,11 @@ exports.getAllTransportFees = async (req, res) => {
   try {
     const { TransportFee, FeeHeadMaster, Student, Section, Class } = req.tenantModels;
 
-    const transportFees = await TransportFee.findAll({ order: [["createdAt", "DESC"]] });
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
+    const where = {};
+    if (academicYearId) where.academicYearId = academicYearId;
+
+    const transportFees = await TransportFee.findAll({ where, order: [["createdAt", "DESC"]] });
 
     const data = await Promise.all(
       transportFees.map(async (t) => {

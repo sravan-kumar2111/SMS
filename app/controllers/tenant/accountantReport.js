@@ -3,12 +3,14 @@ const { Op } = require("sequelize");
 exports.getReports = async (req, res) => {
   try {
     const { reportType, classFilter, format } = req.query;
+    const academicYearId = req.query.academicYearId || req.academicYearId;
     const { AccountantReport } = req.tenantModels;
 
     const where = {};
     if (reportType) where.reportType = reportType;
     if (classFilter) where.classFilter = classFilter;
     if (format) where.format = format;
+    if (academicYearId) where.academicYearId = academicYearId;
 
     const reports = await AccountantReport.findAll({
       where,
@@ -56,6 +58,7 @@ exports.generateReport = async (req, res) => {
     }
 
     const { AccountantReport } = req.tenantModels;
+    const academicYearId = req.body.academicYearId || req.academicYearId;
 
     const newReport = await AccountantReport.create({
       reportType,
@@ -66,6 +69,7 @@ exports.generateReport = async (req, res) => {
       format,
       sendTo,
       school_code,
+      academicYearId,
     });
 
     return res.status(201).json({

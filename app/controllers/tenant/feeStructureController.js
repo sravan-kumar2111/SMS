@@ -132,7 +132,12 @@ exports.getAllFeeStructures = async (req, res) => {
   try {
     const { FeeStructure, FeeHeadMaster, Class, Section, AcademicYear, StudentFeeAssignment, Student } = req.tenantModels;
 
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
+    const where = {};
+    if (academicYearId) where.academicYearId = academicYearId;
+
     const structures = await FeeStructure.findAll({
+      where,
       order: [["createdAt", "DESC"]],
     });
 

@@ -5,11 +5,11 @@ const fs = require("fs");
 
 exports.getStaffStats = async (req, res) => {
   try {
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
 
     const { Staff, Leave } = req.tenantModels;
 
-    const acWhere = req.context.academicYearId ? { academicYearId: req.context.academicYearId } : {};
+    const acWhere = req.academicYearId ? { academicYearId: req.academicYearId } : {};
 
     const [totalStaff, teacherCount, nonTeachingCount, pendingLeaves] = await Promise.all([
       Staff.count({ where: { school_id, ...acWhere } }),
@@ -70,7 +70,7 @@ exports.addStaff = async (req, res) => {
       ifsc_code,
     } = req.body;
 
-    school_id = req.user.school_id;
+    school_id = req.schoolId;
 
     if (!name) {
       return res.status(400).json({ status: false, message: "name is required" });
@@ -122,7 +122,7 @@ exports.addStaff = async (req, res) => {
       qualification,
       date_of_birth,
       date_of_join,
-      academicYearId: academicYearId || req.context.academicYearId || null,
+      academicYearId: academicYearId || req.academicYearId || null,
       emp_number,
       school_code,
       department_id,
@@ -298,7 +298,7 @@ exports.addStaffBulk = async (req, res) => {
 exports.getStaff = async (req, res) => {
   try {
     const { role, search } = req.query;
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
 
     const { Staff, Leave, Subject, Class, Section, StaffLeaveAllocation } = req.tenantModels;
 
@@ -321,8 +321,8 @@ exports.getStaff = async (req, res) => {
       ];
     }
 
-    if (req.context.academicYearId) {
-      where.academicYearId = req.context.academicYearId;
+    if (req.academicYearId) {
+      where.academicYearId = req.academicYearId;
     }
 
     const staffList = await Staff.findAll({
@@ -435,7 +435,7 @@ exports.getStaff = async (req, res) => {
 exports.getStaffById = async (req, res) => {
   try {
     const { id } = req.params;
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
 
     const { Staff, Leave, Subject, Class, Section, StaffLeaveAllocation } = req.tenantModels;
 
@@ -536,7 +536,7 @@ exports.getStaffById = async (req, res) => {
 exports.getStaffDetailsById = async (req, res) => {
   try {
     const { id } = req.params;
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
 
     const { Staff, Leave, Subject, Class, Section, StaffLeaveAllocation } = req.tenantModels;
 
@@ -649,7 +649,7 @@ exports.getStaffDetailsById = async (req, res) => {
 exports.updateStaff = async (req, res) => {
   try {
     const { id } = req.params;
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
 
     const { Staff } = req.tenantModels;
 
@@ -700,7 +700,7 @@ exports.updateStaff = async (req, res) => {
 
 exports.getStaffLoginStatus = async (req, res) => {
   try {
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
     const { Staff } = req.tenantModels;
 
     const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -710,8 +710,8 @@ exports.getStaffLoginStatus = async (req, res) => {
 
     const where = { school_id };
 
-    if (req.context.academicYearId) {
-      where.academicYearId = req.context.academicYearId;
+    if (req.academicYearId) {
+      where.academicYearId = req.academicYearId;
     }
 
     if (search) {
@@ -791,7 +791,7 @@ exports.getStaffLoginStatus = async (req, res) => {
 exports.deleteStaff = async (req, res) => {
   try {
     const { id } = req.params;
-    const school_id = req.user.school_id;
+    const school_id = req.schoolId;
 
     const { Staff } = req.tenantModels;
 

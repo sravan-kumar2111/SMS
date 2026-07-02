@@ -46,8 +46,26 @@ const FeeHeadMasterModel = require("./FeeHeadMaster");
 const FeeStructureModel = require("./FeeStructure");
 const StudentFeeAssignmentModel = require("./StudentFeeAssignment");
 
+const modelsCache = new WeakMap();
+
 module.exports = async (sequelize) => {
-  const DataTypes = require("sequelize").DataTypes;   
+  if (modelsCache.has(sequelize)) {
+    return modelsCache.get(sequelize);
+  }
+
+  const modelsPromise = defineModels(sequelize);
+  modelsCache.set(sequelize, modelsPromise);
+
+  try {
+    return await modelsPromise;
+  } catch (err) {
+    modelsCache.delete(sequelize);
+    throw err;
+  }
+};
+
+async function defineModels(sequelize) {
+  const DataTypes = require("sequelize").DataTypes;
 
   const models = {
     Staff: StaffModel(sequelize, DataTypes),
@@ -530,18 +548,20 @@ module.exports = async (sequelize) => {
     console.error("Staff last_login migration warning:", staffLoginMigrateErr.message);
   }
 
-  // Ensure phone uniqueness in staffs — handles existing duplicates gracefully
+  // Ensure phone uniqueness in staffs — handles existing duplicates gracefully.
+  // Scoped per academic year (not globally) so carrying a staff member forward into a
+  // new academic year (a new row with the same phone/emp_number) doesn't collide.
   try {
     const [{ exists }] = await sequelize.query(
-      `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'staffs_phone_unique' AND relkind = 'i') AS exists;`,
+      `SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'staffs_phone_academic_year_unique' AND relkind = 'i') AS exists;`,
       { type: sequelize.QueryTypes.SELECT }
     );
     if (!exists) {
-      // Free duplicate phones by suffixing with a unique marker (keep the oldest one per phone)
+      // Free duplicate (phone, academicYearId) pairs by suffixing with a unique marker (keep the oldest one)
       await sequelize.query(`
         WITH dupes AS (
           SELECT id, phone, ROW_NUMBER() OVER (
-            PARTITION BY phone ORDER BY "createdAt" ASC, id ASC
+            PARTITION BY phone, "academicYearId" ORDER BY "createdAt" ASC, id ASC
           ) AS rn
           FROM staffs
           WHERE phone IS NOT NULL
@@ -551,12 +571,25 @@ module.exports = async (sequelize) => {
         FROM dupes
         WHERE staffs.id = dupes.id AND dupes.rn > 1;
       `);
+      await sequelize.query(`ALTER TABLE staffs DROP CONSTRAINT IF EXISTS staffs_phone_unique;`);
+      await sequelize.query(`DROP INDEX IF EXISTS staffs_phone_unique;`);
       await sequelize.query(
-        `CREATE UNIQUE INDEX IF NOT EXISTS staffs_phone_unique ON staffs (phone);`
+        `CREATE UNIQUE INDEX IF NOT EXISTS staffs_phone_academic_year_unique ON staffs (phone, "academicYearId");`
       );
     }
   } catch (phoneIdxErr) {
     console.error("Staff phone index warning:", phoneIdxErr.message);
+  }
+
+  // Scope emp_number uniqueness per academic year too, for the same carry-forward reason.
+  try {
+    await sequelize.query(`ALTER TABLE staffs DROP CONSTRAINT IF EXISTS staffs_emp_number_unique;`);
+    await sequelize.query(`DROP INDEX IF EXISTS staffs_emp_number_unique;`);
+    await sequelize.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS staffs_emp_number_academic_year_unique ON staffs (emp_number, "academicYearId");`
+    );
+  } catch (empNumberIdxErr) {
+    console.error("Staff emp_number index warning:", empNumberIdxErr.message);
   }
 
   // Cleanup orphaned enum types from old payments schema
@@ -602,15 +635,30 @@ module.exports = async (sequelize) => {
     await sequelize.query(`ALTER TABLE payslips ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP WITH TIME ZONE;`);
   } catch (_) {}
 
+  // Scope ledger entries and accountant reports per academic year — these previously had
+  // no year column at all, so dashboards/report lists aggregated across every year.
+  try {
+    await sequelize.query(`ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+    await sequelize.query(`ALTER TABLE accountant_reports ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+  } catch (_) {}
+
+  // Scope admission_number uniqueness per academic year instead of globally —
+  // promoting a student creates a new yearly row that reuses the same admission_number.
+  try {
+    await sequelize.query(`ALTER TABLE students DROP CONSTRAINT IF EXISTS students_admission_number_key;`);
+    await sequelize.query(`DROP INDEX IF EXISTS students_admission_number;`);
+    await sequelize.query(`DROP INDEX IF EXISTS students_admission_number_academic_year;`);
+    // The composite unique index itself is (re)created by sequelize.sync() below, from the model's indexes array.
+  } catch (admissionNumberMigrateErr) {
+    console.error("Admission number uniqueness migration warning:", admissionNumberMigrateErr.message);
+  }
+
   // Drop reports table — no longer needed
   // Create tables if not exist (NO alter — avoids PG catalog corruption)
   await sequelize.sync();
 
   // Create unique indexes after sync (model doesn't define them to avoid sync conflicts)
   try {
-    await sequelize.query(
-      `CREATE UNIQUE INDEX IF NOT EXISTS staffs_emp_number_unique ON staffs (emp_number);`
-    );
     await sequelize.query(
       `CREATE UNIQUE INDEX IF NOT EXISTS students_composite_unique ON students (school_id, "academicYearId", class_id, "sectionId", roll_number);`
     );
@@ -714,5 +762,5 @@ module.exports = async (sequelize) => {
   Department.hasMany(Staff, { foreignKey: "department_id", as: "staffs" });
 
   return models;
-};
+}
 

@@ -13,7 +13,7 @@ exports.addClass = async (req, res) => {
       return res.status(400).json({ status: false, message: "Class name is required" });
     }
 
-    const academicYearId = bodyAcademicYearId || req.context.academicYearId;
+    const academicYearId = bodyAcademicYearId || req.academicYearId;
     if (!academicYearId) {
       return res.status(400).json({ status: false, message: "academicYearId is required" });
     }
@@ -61,7 +61,7 @@ exports.getClasses = async (req, res) => {
 
     const where = {};
 
-    const ayId = qAcademicYearId || req.context.academicYearId;
+    const ayId = qAcademicYearId || req.academicYearId;
     if (ayId) {
       if (!uuidRegex.test(ayId)) {
         return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
@@ -497,11 +497,15 @@ exports.addClassBulk = async (req, res) => {
 exports.getSectionsByClassId = async (req, res) => {
   try {
     const { classId } = req.params;
+    const academicYearId = req.query.academicYearId || req.academicYearId;
 
     const { Section, Subject } = req.tenantModels;
 
+    const where = { classId };
+    if (academicYearId) where.academicYearId = academicYearId;
+
     const sections = await Section.findAll({
-      where: { classId },
+      where,
       attributes: [
         "id",
         "sectionName",

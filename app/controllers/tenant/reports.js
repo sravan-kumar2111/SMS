@@ -63,12 +63,14 @@ exports.addReport = async (req, res) => {
 exports.getReports = async (req, res) => {
   try {
     const { reportype, school_code } = req.query;
+    const academic_year_id = req.query.academic_year_id || req.context.academicYearId;
 
     const { Report, Class, Section, AcademicYear } = req.tenantModels;
 
     const where = {};
     if (reportype) where.reportype = reportype;
     if (school_code) where.school_code = school_code;
+    if (academic_year_id) where.academic_year_id = academic_year_id;
 
     const reports = await Report.findAll({
       where,
@@ -1460,10 +1462,12 @@ exports.getRecentlyGeneratedReports = async (req, res) => {
   try {
     const { Report } = req.tenantModels;
     const { school_code, reportype, limit: queryLimit, page } = req.query;
+    const academic_year_id = req.query.academic_year_id || req.context.academicYearId;
 
     const where = {};
     if (school_code) where.school_code = school_code;
     if (reportype) where.reportype = reportype;
+    if (academic_year_id) where.academic_year_id = academic_year_id;
 
     const pageSize = parseInt(queryLimit, 10) || 10;
     const pageNumber = parseInt(page, 10) || 1;

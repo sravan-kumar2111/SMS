@@ -173,7 +173,7 @@ exports.addSubjectsBulk = async (req, res) => {
 exports.getSubjects = async (req, res) => {
   try {
     const { class_id, teacher_id, academicYearId: qAcademicYearId, sectionid, search } = req.query;
-    const { Subject } = req.tenantModels;
+    const { Subject, Class, Section, Staff } = req.tenantModels;
 
     const where = {};
     if (class_id) where.class_id = class_id;
@@ -190,12 +190,46 @@ exports.getSubjects = async (req, res) => {
       where.subject_name = { [Op.iLike]: `%${search}%` };
     }
 
-    const subjects = await Subject.findAll({ where, order: [["subject_name", "ASC"]] });
+    const subjects = await Subject.findAll({
+      where,
+      order: [["subject_name", "ASC"]],
+      include: [
+        {
+          model: Class,
+          as: "class",
+          attributes: ["id", "class_name"],
+        },
+        {
+          model: Section,
+          as: "section",
+          attributes: ["id", "sectionName"],
+        },
+        {
+          model: Staff,
+          as: "teacher",
+          attributes: ["id", "name"],
+        },
+      ],
+    });
+
+    const formattedData = subjects.map((subject) => ({
+      id: subject.id,
+      subject_name: subject.subject_name,
+      class_id: subject.class_id,
+      class_name: subject.class?.class_name || null,
+      teacher_id: subject.teacher_id,
+      teacher_name: subject.teacher?.name || null,
+      sectionid: subject.sectionid,
+      section_name: subject.section?.sectionName || null,
+      academicYearId: subject.academicYearId,
+      createdAt: subject.createdAt,
+      updatedAt: subject.updatedAt,
+    }));
 
     return res.status(200).json({
       status: true,
-      count: subjects.length,
-      data: subjects,
+      count: formattedData.length,
+      data: formattedData,
     });
   } catch (err) {
     console.error("Get Subjects Error:", err);
@@ -211,9 +245,27 @@ exports.getSubjects = async (req, res) => {
 exports.getSubjectById = async (req, res) => {
   try {
     const { id } = req.params;
-    const { Subject } = req.tenantModels;
+    const { Subject, Class, Section, Staff } = req.tenantModels;
 
-    const subject = await Subject.findByPk(id);
+    const subject = await Subject.findByPk(id, {
+      include: [
+        {
+          model: Class,
+          as: "class",
+          attributes: ["id", "class_name"],
+        },
+        {
+          model: Section,
+          as: "section",
+          attributes: ["id", "sectionName"],
+        },
+        {
+          model: Staff,
+          as: "teacher",
+          attributes: ["id", "name"],
+        },
+      ],
+    });
 
     if (!subject) {
       return res.status(404).json({
@@ -224,7 +276,19 @@ exports.getSubjectById = async (req, res) => {
 
     return res.status(200).json({
       status: true,
-      data: subject,
+      data: {
+        id: subject.id,
+        subject_name: subject.subject_name,
+        class_id: subject.class_id,
+        class_name: subject.class?.class_name || null,
+        teacher_id: subject.teacher_id,
+        teacher_name: subject.teacher?.name || null,
+        sectionid: subject.sectionid,
+        section_name: subject.section?.sectionName || null,
+        academicYearId: subject.academicYearId,
+        createdAt: subject.createdAt,
+        updatedAt: subject.updatedAt,
+      },
     });
   } catch (err) {
     console.error("Get Subject Error:", err);
@@ -346,8 +410,12 @@ exports.getSubjectsBySectionId = async (req, res) => {
 
     const { Subject, Class, Section, Staff } = req.tenantModels;
 
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
+    const where = { sectionid };
+    if (academicYearId) where.academicYearId = academicYearId;
+
     const subjects = await Subject.findAll({
-      where: { sectionid },
+      where,
       include: [
         {
           model: Class,

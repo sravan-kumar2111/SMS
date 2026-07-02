@@ -49,6 +49,11 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING,
         allowNull: false,
       },
+
+      academicYearId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+      },
     },
     {
       tableName: "accountant_reports",
@@ -56,6 +61,9 @@ module.exports = (sequelize) => {
       indexes: [
         {
           fields: ["school_code"],
+        },
+        {
+          fields: ["academicYearId"],
         },
       ],
     }

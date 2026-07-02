@@ -220,7 +220,20 @@ exports.getAllAssignments = async (req, res) => {
   try {
     const { StudentFeeAssignment, Student, FeeStructure, FeeHeadMaster } = req.tenantModels;
 
-    const assignments = await StudentFeeAssignment.findAll({ order: [["createdAt", "DESC"]] });
+    // StudentFeeAssignment has no academicYearId column of its own — scope it through
+    // the fee structure it belongs to, which does.
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
+    let where = {};
+    if (academicYearId) {
+      const structuresInYear = await FeeStructure.findAll({
+        where: { academicYearId },
+        attributes: ["id"],
+        raw: true,
+      });
+      where = { feeStructureId: structuresInYear.map((s) => s.id) };
+    }
+
+    const assignments = await StudentFeeAssignment.findAll({ where, order: [["createdAt", "DESC"]] });
 
     const data = await Promise.all(
       assignments.map(async (a) => {

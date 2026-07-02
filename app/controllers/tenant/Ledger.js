@@ -14,9 +14,10 @@ exports.createLedgerEntry = async (req, res) => {
     const { Ledger } = req.tenantModels;
 
     const attachment = req.file ? req.file.path : null;
+    const academicYearId = req.body.academicYearId || req.academicYearId;
 
     const entry = await Ledger.create({
-      category, description, amount, date, paidVia, reference, notes, attachment,
+      category, description, amount, date, paidVia, reference, notes, attachment, academicYearId,
     });
 
     return res.status(201).json({
@@ -37,8 +38,10 @@ exports.getAllLedgerEntries = async (req, res) => {
   try {
     const { page = 1, limit = 10, category, from, to, search } = req.query;
     const { Ledger } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.academicYearId;
 
     const where = {};
+    if (academicYearId) where.academicYearId = academicYearId;
     if (category) where.category = category;
     if (from || to) {
       where.date = {};
@@ -110,7 +113,7 @@ exports.updateLedgerEntry = async (req, res) => {
       return res.status(404).json({ status: false, message: "Ledger entry not found" });
     }
 
-    const updatableFields = ["category", "description", "amount", "date", "paidVia", "reference", "notes"];
+    const updatableFields = ["category", "description", "amount", "date", "paidVia", "reference", "notes", "academicYearId"];
     const updates = {};
     for (const field of updatableFields) {
       if (req.body[field] !== undefined) {
@@ -293,8 +296,11 @@ exports.getDashboard = async (req, res) => {
       Payment,
       Ledger,
       StudentFeeAssignment,
+      FeeStructure,
       Student
     } = req.tenantModels;
+
+    const academicYearId = req.query.academicYearId || req.academicYearId;
 
     const today = new Date();
 
@@ -320,10 +326,15 @@ exports.getDashboard = async (req, res) => {
     // TODAY COLLECTION
     // ===========================
 
+    const paymentWhere = academicYearId ? { academicYearId } : {};
+    const ledgerWhere = academicYearId ? { academicYearId } : {};
+    const studentWhere = academicYearId ? { academicYearId } : {};
+
     const todayCollection =
       Number(
         await Payment.sum("amount_received", {
           where: {
+            ...paymentWhere,
             payment_date: {
               [Op.gte]: startOfToday,
               [Op.lt]: endOfToday,
@@ -340,6 +351,7 @@ exports.getDashboard = async (req, res) => {
       Number(
         await Payment.sum("amount_received", {
           where: {
+            ...paymentWhere,
             payment_date: {
               [Op.gte]: startOfMonth,
             },
@@ -355,6 +367,7 @@ exports.getDashboard = async (req, res) => {
       Number(
         await Ledger.sum("amount", {
           where: {
+            ...ledgerWhere,
             category: "Income",
           },
         })
@@ -370,6 +383,7 @@ exports.getDashboard = async (req, res) => {
       Number(
         await Ledger.sum("amount", {
           where: {
+            ...ledgerWhere,
             category: "Expense",
           },
         })
@@ -385,22 +399,38 @@ exports.getDashboard = async (req, res) => {
     // PENDING AMOUNT
     // ===========================
 
-    const pendingAmount =
-      Number(
-        await StudentFeeAssignment.sum("dueAmount")
-      ) || 0;
+    // StudentFeeAssignment has no academicYearId of its own — scope it through the
+    // fee structure it belongs to, which does.
+    let pendingAmount = 0;
+    if (academicYearId) {
+      const structuresInYear = await FeeStructure.findAll({
+        where: { academicYearId },
+        attributes: ["id"],
+        raw: true,
+      });
+      pendingAmount = structuresInYear.length
+        ? Number(
+            await StudentFeeAssignment.sum("dueAmount", {
+              where: { feeStructureId: structuresInYear.map((s) => s.id) },
+            })
+          ) || 0
+        : 0;
+    } else {
+      pendingAmount = Number(await StudentFeeAssignment.sum("dueAmount")) || 0;
+    }
 
     // ===========================
     // TOTAL STUDENTS
     // ===========================
 
-    const totalStudents = await Student.count();
+    const totalStudents = await Student.count({ where: studentWhere });
 
     // ===========================
     // RECENT PAYMENTS
     // ===========================
 
     const recentPaymentsRaw = await Payment.findAll({
+      where: paymentWhere,
       limit: 5,
       order: [["payment_date", "DESC"]],
     });
@@ -425,6 +455,7 @@ exports.getDashboard = async (req, res) => {
 
     const recentExpenses = await Ledger.findAll({
       where: {
+        ...ledgerWhere,
         category: "Expense",
       },
       limit: 5,
@@ -436,6 +467,7 @@ exports.getDashboard = async (req, res) => {
     // ===========================
 
     const paymentModes = await Payment.findAll({
+      where: paymentWhere,
       attributes: [
         "payment_mode",
         [
@@ -472,6 +504,7 @@ exports.getDashboard = async (req, res) => {
         Number(
           await Payment.sum("amount_received", {
             where: {
+              ...paymentWhere,
               payment_date: {
                 [Op.between]: [firstDay, lastDay],
               },

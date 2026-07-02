@@ -258,8 +258,10 @@ exports.getAcademicYearDashboard = async (req, res) => {
       FeeTransaction.sum("paidAmount", { where: whereAY }),
     ]);
 
-    const allZero = !totalStudents && !totalStaffs && !totalClasses && !totalSubjects && !totalExams && !totalResults && !totalAttendanceRecords && !totalFeeCollections;
-
+    // Note: intentionally no all-time/unfiltered fallback here. A genuinely empty
+    // academic year (e.g. one just created, not yet carried forward into) must show
+    // zeros, not another year's totals — mixing years defeats the purpose of this
+    // per-year dashboard and was a direct cause of "wrong year" symptoms after switching.
     const response = {
       totalStudents,
       totalStaffs,
@@ -270,39 +272,6 @@ exports.getAcademicYearDashboard = async (req, res) => {
       totalAttendanceRecords,
       totalFeeCollections: totalFeeCollections || 0,
     };
-
-    if (allZero) {
-      const [
-        allStudents,
-        allStaffs,
-        allClasses,
-        allSubjects,
-        allExams,
-        allResults,
-        allAttendanceRecords,
-        allFeeCollections,
-      ] = await Promise.all([
-        Student.count(),
-        Staff.count(),
-        Class.count(),
-        Subject.count(),
-        ExamsTimetable.count(),
-        Result.count(),
-        Attendance.count(),
-        FeeTransaction.sum("paidAmount"),
-      ]);
-
-      response.unfilteredTotals = {
-        totalStudents: allStudents,
-        totalStaffs: allStaffs,
-        totalClasses: allClasses,
-        totalSubjects: allSubjects,
-        totalExams: allExams,
-        totalResults: allResults,
-        totalAttendanceRecords: allAttendanceRecords,
-        totalFeeCollections: allFeeCollections || 0,
-      };
-    }
 
     return res.status(200).json({
       status: true,
@@ -585,14 +554,24 @@ exports.selectAcademicYear = async (req, res) => {
       });
     }
 
-    // Update Redis context with new academicYearId
+    // Persist the selection on the user's own row — this is the durable source of truth
+    // that loadContext falls back to whenever there is no cache and no header override,
+    // so the selection survives cache eviction/restarts instead of reverting silently.
+    const { Staff, Student } = req.tenantModels;
+    const UserModel = req.user.type === "student" ? Student : Staff;
+    await UserModel.update(
+      { academicYearId },
+      { where: { id: req.user.id } }
+    );
+
+    // Update (or (re)create) the cached context with the new academicYearId
     const redisClient = require("../../../config/redis");
     const cacheKey = `tenant_ctx:${req.context.organization_id}:${req.user.id}`;
-    const cached = await redisClient.get(cacheKey);
-    if (cached) {
-      const context = JSON.parse(cached);
-      context.academicYearId = academicYearId;
+    const context = { ...req.context, academicYearId };
+    try {
       await redisClient.set(cacheKey, JSON.stringify(context), { EX: 60 * 60 * 24 });
+    } catch (redisErr) {
+      console.error("❌ Redis set failed:", redisErr.message);
     }
 
     // Also update req.context for this request
@@ -612,6 +591,69 @@ exports.selectAcademicYear = async (req, res) => {
       status: false,
       message: "Internal Server Error",
     });
+  }
+};
+
+const carryForwardService = require("../../../services/carryForward");
+
+exports.carryForwardPreview = async (req, res) => {
+  try {
+    const { sourceAcademicYearId, modules } = req.body;
+    if (!sourceAcademicYearId) {
+      return res.status(400).json({ status: false, message: "sourceAcademicYearId is required" });
+    }
+    if (!Array.isArray(modules) || modules.length === 0) {
+      return res.status(400).json({ status: false, message: "modules must be a non-empty array" });
+    }
+
+    const previewData = await carryForwardService.preview(sourceAcademicYearId, null, modules, req.tenantModels);
+    return res.status(200).json({ status: true, data: previewData });
+  } catch (err) {
+    console.error("Carry Forward Preview Error:", err);
+    return res.status(400).json({ status: false, message: err.message });
+  }
+};
+
+exports.carryForwardExecute = async (req, res) => {
+  try {
+    const { sourceAcademicYearId, targetAcademicYearId, modules } = req.body;
+    if (!sourceAcademicYearId || !targetAcademicYearId) {
+      return res.status(400).json({ status: false, message: "sourceAcademicYearId and targetAcademicYearId are required" });
+    }
+    if (!Array.isArray(modules) || modules.length === 0) {
+      return res.status(400).json({ status: false, message: "modules must be a non-empty array" });
+    }
+
+    const { AcademicYear } = req.tenantModels;
+    const targetAy = await AcademicYear.findByPk(targetAcademicYearId);
+    if (!targetAy) {
+      return res.status(404).json({ status: false, message: "Target academic year not found" });
+    }
+
+    // Refuse to re-run carry forward for a module that already has data in the target
+    // year — prevents accidental double-execution creating a second, larger batch of
+    // "duplicate" copies (the per-record dedup inside each module is a safety net, not
+    // a substitute for this explicit guard).
+    const conflicts = await carryForwardService.checkAlreadyCarried(targetAcademicYearId, modules, req.tenantModels);
+    if (conflicts.length) {
+      return res.status(409).json({
+        status: false,
+        message: "Carry Forward already completed.",
+        conflictingModules: conflicts,
+      });
+    }
+
+    const { connectTenant } = require("../../../config/tenantManager");
+    const db = Object.values(req.tenantModels).find(m => m.sequelize)?.sequelize || connectTenant(req.context.db_name);
+
+    await db.transaction(async (transaction) => {
+      await carryForwardService.execute(sourceAcademicYearId, targetAcademicYearId, modules, req.tenantModels, transaction);
+    });
+
+    return res.status(200).json({ status: true, message: "Carry forward completed successfully" });
+  } catch (err) {
+    console.error("Carry Forward Execute Error:", err);
+    return res.status(500).json({ status: false, message: err.message });
   }
 };
 

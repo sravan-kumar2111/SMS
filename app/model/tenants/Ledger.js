@@ -41,6 +41,10 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING,
         allowNull: true,
       },
+      academicYearId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+      },
     },
     {
       tableName: "ledger_entries",
@@ -48,6 +52,7 @@ module.exports = (sequelize) => {
       indexes: [
         { fields: ["category"] },
         { fields: ["date"] },
+        { fields: ["academicYearId"] },
       ],
     }
   );

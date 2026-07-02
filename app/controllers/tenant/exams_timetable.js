@@ -317,7 +317,7 @@ exports.updateExamsTimetable = async (req, res) => {
 
 exports.getExamSubjects = async (req, res) => {
   try {
-    const { academicYearId } = req.query;
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
 
     const { ExamsTimetable } = req.tenantModels;
 
@@ -364,8 +364,12 @@ exports.getExamsTimetableByTeacherId = async (req, res) => {
 
     const { ExamsTimetable } = req.tenantModels;
 
+    const academicYearId = req.query.academicYearId || req.context.academicYearId;
+    const where = { teacher_id: teacherId };
+    if (academicYearId) where.academicYearId = academicYearId;
+
     const examsTimetables = await ExamsTimetable.findAll({
-      where: { teacher_id: teacherId },
+      where,
       include: [
         { model: req.tenantModels.Class, as: "class", attributes: ["id", "class_name"] },
         { model: req.tenantModels.Section, as: "section", attributes: ["id", "sectionName"] },

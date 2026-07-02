@@ -1330,7 +1330,10 @@ exports.getRecentIncomeTransactions = async (req, res) => {
 
 exports.getDashboardSummary = async (req, res) => {
   try {
-    const { Payment, Ledger, StudentFeeAssignment } = req.tenantModels;
+    const { Payment, Ledger, StudentFeeAssignment, FeeStructure } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.academicYearId;
+    const paymentWhere = academicYearId ? { academicYearId } : {};
+    const ledgerWhere = academicYearId ? { academicYearId } : {};
 
     const today = new Date();
 
@@ -1353,7 +1356,7 @@ exports.getDashboardSummary = async (req, res) => {
     // Fee Collection
     // =========================
     const feeCollection =
-      (await Payment.sum("amount_received")) || 0;
+      (await Payment.sum("amount_received", { where: paymentWhere })) || 0;
 
     // =========================
     // Other Income
@@ -1361,6 +1364,7 @@ exports.getDashboardSummary = async (req, res) => {
     const otherIncome =
       (await Ledger.sum("amount", {
         where: {
+          ...ledgerWhere,
           category: "INCOME",
         },
       })) || 0;
@@ -1371,6 +1375,7 @@ exports.getDashboardSummary = async (req, res) => {
     const totalExpense =
       (await Ledger.sum("amount", {
         where: {
+          ...ledgerWhere,
           category: "Expense",
         },
       })) || 0;
@@ -1393,6 +1398,7 @@ exports.getDashboardSummary = async (req, res) => {
     const todayCollection =
       (await Payment.sum("amount_received", {
         where: {
+          ...paymentWhere,
           payment_date: {
             [Op.gte]: startOfToday,
           },
@@ -1405,6 +1411,7 @@ exports.getDashboardSummary = async (req, res) => {
     const monthCollection =
       (await Payment.sum("amount_received", {
         where: {
+          ...paymentWhere,
           payment_date: {
             [Op.gte]: startOfMonth,
           },
@@ -1417,6 +1424,7 @@ exports.getDashboardSummary = async (req, res) => {
     const weeklyCollection =
       (await Payment.sum("amount_received", {
         where: {
+          ...paymentWhere,
           payment_date: {
             [Op.gte]: startOfWeek,
           },
@@ -1426,8 +1434,21 @@ exports.getDashboardSummary = async (req, res) => {
     // =========================
     // Pending Fees
     // =========================
+    // StudentFeeAssignment has no academicYearId of its own — scope it through the
+    // fee structure it belongs to, which does.
+    let assignmentsWhere = {};
+    if (academicYearId) {
+      const structuresInYear = await FeeStructure.findAll({
+        where: { academicYearId },
+        attributes: ["id"],
+        raw: true,
+      });
+      assignmentsWhere = { feeStructureId: structuresInYear.map((s) => s.id) };
+    }
+
     const assignments =
       await StudentFeeAssignment.findAll({
+        where: assignmentsWhere,
         attributes: ["id", "finalAmount"],
       });
 
@@ -1437,6 +1458,7 @@ exports.getDashboardSummary = async (req, res) => {
       const paid =
         (await Payment.sum("amount_received", {
           where: {
+            ...paymentWhere,
             fee_type: "feehead",
             fee_reference_id: fee.id,
           },
@@ -1482,15 +1504,19 @@ exports.getDashboardSummary = async (req, res) => {
 exports.getTodayPayments = async (req, res) => {
   try {
     const { Payment, Student, AcademicYear } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.academicYearId;
 
     const today = new Date();
     const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0);
     const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
 
+    const where = {
+      createdAt: { [Op.between]: [startOfDay, endOfDay] },
+    };
+    if (academicYearId) where.academicYearId = academicYearId;
+
     const payments = await Payment.findAll({
-      where: {
-        createdAt: { [Op.between]: [startOfDay, endOfDay] },
-      },
+      where,
       order: [["createdAt", "DESC"]],
     });
 
