@@ -1062,7 +1062,7 @@ exports.getIncomeSummary = async (req, res) => {
     const totalOtherIncome =
       (await Ledger.sum("amount", {
         where: {
-          category: "INCOME",
+          type: { [Op.iLike]: "income" },
         },
       })) || 0;
 
@@ -1082,7 +1082,7 @@ exports.getIncomeSummary = async (req, res) => {
     const monthOtherIncome =
       (await Ledger.sum("amount", {
         where: {
-          category: "INCOME",
+          type: { [Op.iLike]: "income" },
           date: {
             [Op.between]: [monthStart, monthEnd],
           },
@@ -1149,7 +1149,7 @@ exports.getRecentIncomeTransactions = async (req, res) => {
     );
 
     const ledgerIncome = await Ledger.findAll({
-      where: { category: "INCOME" },
+      where: { type: { [Op.iLike]: "income" } },
       limit: 20,
       order: [["date", "DESC"]],
     });
@@ -1365,7 +1365,7 @@ exports.getDashboardSummary = async (req, res) => {
       (await Ledger.sum("amount", {
         where: {
           ...ledgerWhere,
-          category: "INCOME",
+          type: { [Op.iLike]: "income" },
         },
       })) || 0;
 
@@ -1376,7 +1376,7 @@ exports.getDashboardSummary = async (req, res) => {
       (await Ledger.sum("amount", {
         where: {
           ...ledgerWhere,
-          category: "Expense",
+          type: { [Op.iLike]: "expense" },
         },
       })) || 0;
 

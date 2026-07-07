@@ -321,12 +321,11 @@ exports.deleteClass = async (req, res) => {
       });
     }
 
-    // ✅ Soft delete
-    await classData.update({ status: "inactive" });
+    await classData.destroy();
 
     return res.status(200).json({
       status: true,
-      message: "Class deactivated successfully",
+      message: "Class deleted successfully",
     });
 
   } catch (err) {

@@ -162,13 +162,13 @@ exports.getAttendance = async (req, res) => {
         {
           model: Staff,
           as: "teacher",
-          attributes: ["id", "first_name", "last_name"],
+          attributes: ["id", "name"],
           required: false,
         },
         {
           model: AcademicYear,
           as: "academicYear",
-          attributes: ["id", "year_name"],
+          attributes: ["id", "yearName"],
           required: false,
         },
       ],

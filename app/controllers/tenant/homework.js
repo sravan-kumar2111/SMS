@@ -148,6 +148,18 @@ exports.getHomeworkByClass = async (req, res) => {
       });
     }
 
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidRegex.test(class_id)) {
+      return res.status(400).json({ status: false, message: "Invalid class_id format" });
+    }
+    if (section_id && !uuidRegex.test(section_id)) {
+      return res.status(400).json({ status: false, message: "Invalid section_id format" });
+    }
+    if (subject_id && !uuidRegex.test(subject_id)) {
+      return res.status(400).json({ status: false, message: "Invalid subject_id format" });
+    }
+
     const { Homework, Class, Section, Subject, Staff } = req.tenantModels;
 
     const where = { class_id };
@@ -567,6 +579,112 @@ exports.getPendingHomeworkByTeacher = async (req, res) => {
 
   } catch (err) {
     console.error("Get Pending Homework Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+exports.getThisWeekHomework = async (req, res) => {
+  try {
+    const { class_id, section_id, subject_id } = req.query;
+
+    if (!class_id) {
+      return res.status(400).json({
+        status: false,
+        message: "class_id is required",
+      });
+    }
+
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+
+    const startOfWeek = new Date(now);
+    startOfWeek.setDate(now.getDate() - diffToMonday);
+    startOfWeek.setHours(0, 0, 0, 0);
+
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(startOfWeek.getDate() + 6);
+    endOfWeek.setHours(23, 59, 59, 999);
+
+    const startStr = startOfWeek.toISOString().split("T")[0];
+    const endStr = endOfWeek.toISOString().split("T")[0];
+
+    const { Homework, Class, Section, Subject, Staff } = req.tenantModels;
+
+    const where = {
+      class_id: class_id.trim(),
+      submission_date: { [Op.between]: [startStr, endStr] },
+    };
+
+    if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
+
+    if (section_id) where.section_id = section_id.trim();
+    if (subject_id) where.subject_id = subject_id.trim();
+
+    const homeworks = await Homework.findAll({
+      where,
+      order: [["submission_date", "ASC"]],
+    });
+
+    if (!homeworks.length) {
+      return res.status(200).json({
+        status: true,
+        message: "No homework found for this week",
+        count: 0,
+        data: [],
+      });
+    }
+
+    const classIds = [...new Set(homeworks.map(h => h.class_id).filter(Boolean))];
+    const sectionIds = [...new Set(homeworks.map(h => h.section_id).filter(Boolean))];
+    const subjectIds = [...new Set(homeworks.map(h => h.subject_id).filter(Boolean))];
+    const teacherIds = [...new Set(homeworks.map(h => h.teacher_id).filter(Boolean))];
+
+    const [classes, sections, subjects, teachers] = await Promise.all([
+      Class.findAll({ where: { id: classIds }, attributes: ["id", "class_name"], raw: true }),
+      Section.findAll({ where: { id: sectionIds }, attributes: ["id", "sectionName"], raw: true }),
+      Subject.findAll({ where: { id: subjectIds }, attributes: ["id", "subject_name"], raw: true }),
+      Staff.findAll({ where: { id: teacherIds }, attributes: ["id", "name"], raw: true }),
+    ]);
+
+    const classMap = Object.fromEntries(classes.map(c => [c.id, c]));
+    const sectionMap = Object.fromEntries(sections.map(s => [s.id, s]));
+    const subjectMap = Object.fromEntries(subjects.map(s => [s.id, s]));
+    const teacherMap = Object.fromEntries(teachers.map(t => [t.id, t]));
+
+    const data = homeworks.map(h => ({
+      id: h.id,
+      title: h.title,
+      description: h.description,
+      submission_date: h.submission_date,
+      attachments: h.attachments,
+      is_published: h.is_published,
+      class: classMap[h.class_id]
+        ? { id: h.class_id, name: classMap[h.class_id].class_name }
+        : null,
+      section: sectionMap[h.section_id]
+        ? { id: h.section_id, name: sectionMap[h.section_id].sectionName }
+        : null,
+      subject: subjectMap[h.subject_id]
+        ? { id: h.subject_id, name: subjectMap[h.subject_id].subject_name }
+        : null,
+      teacher: teacherMap[h.teacher_id]
+        ? { id: h.teacher_id, name: teacherMap[h.teacher_id].name }
+        : null,
+      createdAt: h.createdAt,
+      updatedAt: h.updatedAt,
+    }));
+
+    return res.status(200).json({
+      status: true,
+      count: data.length,
+      data,
+    });
+  } catch (err) {
+    console.error("Get This Week Homework Error:", err);
     return res.status(500).json({
       status: false,
       message: "Internal Server Error",

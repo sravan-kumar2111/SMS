@@ -2,12 +2,12 @@ const { Op, Sequelize } = require("sequelize");
 
 exports.createLedgerEntry = async (req, res) => {
   try {
-    const { category, description, amount, date, paidVia, reference, notes } = req.body;
+    const { category, type, description, amount, date, paidVia, reference, notes } = req.body;
 
-    if (!category || !description || amount === undefined || !date || !paidVia) {
+    if (!category || !type || !description || amount === undefined || !date || !paidVia) {
       return res.status(400).json({
         status: false,
-        message: "Category, description, amount, date, and paidVia are required",
+        message: "Category, type, description, amount, date, and paidVia are required",
       });
     }
 
@@ -17,7 +17,7 @@ exports.createLedgerEntry = async (req, res) => {
     const academicYearId = req.body.academicYearId || req.academicYearId;
 
     const entry = await Ledger.create({
-      category, description, amount, date, paidVia, reference, notes, attachment, academicYearId,
+      category, type, description, amount, date, paidVia, reference, notes, attachment, academicYearId,
     });
 
     return res.status(201).json({
@@ -113,7 +113,7 @@ exports.updateLedgerEntry = async (req, res) => {
       return res.status(404).json({ status: false, message: "Ledger entry not found" });
     }
 
-    const updatableFields = ["category", "description", "amount", "date", "paidVia", "reference", "notes", "academicYearId"];
+    const updatableFields = ["category", "type", "description", "amount", "date", "paidVia", "reference", "notes", "academicYearId"];
     const updates = {};
     for (const field of updatableFields) {
       if (req.body[field] !== undefined) {
@@ -176,7 +176,7 @@ exports.getTotalExpensesByMonth = async (req, res) => {
 
     const totalExpenses = await Ledger.sum("amount", {
       where: {
-        category: "Expense",
+        type: { [Op.iLike]: "expense" },
         date: { [Op.between]: [startDate, endDate] },
       },
     });
@@ -203,7 +203,9 @@ exports.getBalanceSheet = async (req, res) => {
   try {
     let { month, year } = req.query;
     const { Ledger, Payment } = req.tenantModels;
+    const academicYearId = req.query.academicYearId || req.academicYearId;
 
+    // Default to current month/year
     if (!month || !year) {
       const now = new Date();
       month = now.getMonth() + 1;
@@ -212,60 +214,66 @@ exports.getBalanceSheet = async (req, res) => {
 
     const m = String(month).padStart(2, "0");
     const lastDay = new Date(year, month, 0).getDate();
+
     const startDate = `${year}-${m}-01`;
     const endDate = `${year}-${m}-${String(lastDay).padStart(2, "0")}`;
 
+    // ---------------- Fee income (Payment table) ----------------
+    const paymentWhere = { payment_date: { [Op.between]: [startDate, endDate] } };
+    if (academicYearId) paymentWhere.academicYearId = academicYearId;
+
     const feeIncome = await Payment.findAll({
-      attributes: [
-        [Sequelize.fn("SUM", Sequelize.col("amount_received")), "amount"],
-      ],
-      where: {
-        payment_date: { [Op.between]: [startDate, endDate] },
-      },
+      attributes: [[Sequelize.fn("SUM", Sequelize.col("amount_received")), "amount"]],
+      where: paymentWhere,
       raw: true,
     });
     const totalFeeIncome = Number(feeIncome[0]?.amount || 0);
 
+    // ---------------- Ledger income ----------------
+    const ledgerIncomeWhere = {
+      type: { [Op.iLike]: "income" },
+      date: { [Op.between]: [startDate, endDate] },
+    };
+    if (academicYearId) ledgerIncomeWhere.academicYearId = academicYearId;
+
     const ledgerIncome = await Ledger.findAll({
-      where: {
-        category: "INCOME",
-        date: { [Op.between]: [startDate, endDate] },
-      },
-      attributes: [
-        "description",
-        [Sequelize.fn("SUM", Sequelize.col("amount")), "amount"],
-      ],
+      attributes: ["description", [Sequelize.fn("SUM", Sequelize.col("amount")), "amount"]],
+      where: ledgerIncomeWhere,
       group: ["description"],
+      raw: true,
     });
 
-    const expenses = await Ledger.findAll({
-      where: {
-        category: "Expense",
-        date: { [Op.between]: [startDate, endDate] },
-      },
-      attributes: [
-        "description",
-        [Sequelize.fn("SUM", Sequelize.col("amount")), "amount"],
-      ],
+    // ---------------- Ledger expenses ----------------
+    const expensesWhere = {
+      type: { [Op.iLike]: "expense" },
+      date: { [Op.between]: [startDate, endDate] },
+    };
+    if (academicYearId) expensesWhere.academicYearId = academicYearId;
+
+    const expenseRecords = await Ledger.findAll({
+      attributes: ["description", [Sequelize.fn("SUM", Sequelize.col("amount")), "amount"]],
+      where: expensesWhere,
       group: ["description"],
+      raw: true,
     });
-
-    const totalLedgerIncome = ledgerIncome.reduce(
-      (sum, item) => sum + Number(item.dataValues.amount),
-      0
-    );
-
-    const totalIncome = totalFeeIncome + totalLedgerIncome;
-
-    const totalExpenses = expenses.reduce(
-      (sum, item) => sum + Number(item.dataValues.amount),
-      0
-    );
 
     const income = [
       { description: "Fee Collection", amount: totalFeeIncome },
-      ...ledgerIncome,
+      ...ledgerIncome.map((item) => ({
+        description: item.description,
+        amount: Number(item.amount || 0),
+      })),
     ];
+
+    const expenses = expenseRecords.map((item) => ({
+      description: item.description,
+      amount: Number(item.amount || 0),
+    }));
+
+    // ---------------- Totals ----------------
+    const totalIncome = income.reduce((sum, item) => sum + Number(item.amount), 0);
+    const totalExpenses = expenses.reduce((sum, item) => sum + Number(item.amount), 0);
+    const netPosition = totalIncome - totalExpenses;
 
     return res.status(200).json({
       status: true,
@@ -275,18 +283,18 @@ exports.getBalanceSheet = async (req, res) => {
         expenses,
         totalIncome,
         totalExpenses,
-        netPosition: totalIncome - totalExpenses,
+        netPosition,
       },
     });
   } catch (error) {
-    console.error("Get Balance Sheet Error:", error);
+    console.error("Error fetching balance sheet:", error);
+
     return res.status(500).json({
       status: false,
-      message: error.message,
+      message: "Internal Server Error",
     });
   }
 };
-
 
 
 
@@ -368,7 +376,7 @@ exports.getDashboard = async (req, res) => {
         await Ledger.sum("amount", {
           where: {
             ...ledgerWhere,
-            category: "Income",
+            type: { [Op.iLike]: "income" },
           },
         })
       ) || 0;
@@ -384,7 +392,7 @@ exports.getDashboard = async (req, res) => {
         await Ledger.sum("amount", {
           where: {
             ...ledgerWhere,
-            category: "Expense",
+            type: { [Op.iLike]: "expense" },
           },
         })
       ) || 0;
@@ -456,7 +464,7 @@ exports.getDashboard = async (req, res) => {
     const recentExpenses = await Ledger.findAll({
       where: {
         ...ledgerWhere,
-        category: "Expense",
+        type: { [Op.iLike]: "expense" },
       },
       limit: 5,
       order: [["date", "DESC"]],

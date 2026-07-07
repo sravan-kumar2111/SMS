@@ -13,6 +13,11 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING,
         allowNull: false,
       },
+      type: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        defaultValue: "Expense",
+      },
       description: {
         type: DataTypes.STRING,
         allowNull: false,
@@ -51,6 +56,7 @@ module.exports = (sequelize) => {
       timestamps: true,
       indexes: [
         { fields: ["category"] },
+        { fields: ["type"] },
         { fields: ["date"] },
         { fields: ["academicYearId"] },
       ],

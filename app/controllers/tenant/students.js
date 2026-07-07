@@ -462,7 +462,7 @@ exports.getStudentById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const { Student, Parent } = req.tenantModels;
+    const { Student, Parent, Section, Staff } = req.tenantModels;
 
     const student = await Student.findByPk(id, {
       include: [
@@ -501,12 +501,32 @@ exports.getStudentById = async (req, res) => {
       raw: true,
     });
 
+    let classTeacher = null;
+    if (student.sectionId) {
+      const section = await Section.findByPk(student.sectionId, {
+        include: [{ model: Staff, as: "classTeacher" }],
+      });
+      if (section && section.classTeacher) {
+        const ct = section.classTeacher;
+        classTeacher = {
+          id: ct.id,
+          employee_id: ct.emp_number,
+          first_name: ct.name ? ct.name.split(" ")[0] || ct.name : null,
+          last_name: ct.name ? ct.name.split(" ").slice(1).join(" ") || null : null,
+          phone: ct.phone,
+          email: ct.email,
+          photo: ct.photo || null,
+        };
+      }
+    }
+
     return res.status(200).json({
       status: true,
       data: {
         ...student.toJSON(),
         studentName: `${student.first_name} ${student.last_name}`.trim(),
         parentDetail: parents,
+        classTeacher,
       },
     });
   } catch (err) {

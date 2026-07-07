@@ -643,6 +643,84 @@ exports.deleteExamsTimetable = async (req, res) => {
   }
 };
 
+exports.getUpcomingExamTimetable = async (req, res) => {
+  try {
+    const { class_id, section_id, date } = req.query;
+    const examDate = date || new Date().toISOString().split("T")[0];
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
+      return res.status(400).json({
+        status: false,
+        message: "Invalid date format. Use YYYY-MM-DD.",
+      });
+    }
+
+    const { ExamsTimetable } = req.tenantModels;
+
+    const dateOp = date ? Op.gte : Op.gt;
+    const where = { exam_date: { [dateOp]: examDate } };
+    if (class_id) where.class_id = class_id;
+    if (section_id) where.section_id = section_id;
+
+    const examsTimetables = await ExamsTimetable.findAll({
+      where,
+      include: [
+        { model: req.tenantModels.Class, as: "class", attributes: ["id", "class_name"] },
+        { model: req.tenantModels.Section, as: "section", attributes: ["id", "sectionName"] },
+        { model: req.tenantModels.Subject, as: "subject", attributes: ["id", "subject_name"] },
+        { model: req.tenantModels.Exam, as: "exam", attributes: ["id", "exam_name"] },
+        { model: req.tenantModels.Staff, as: "teacher", attributes: ["id", "name"] },
+      ],
+      order: [["exam_date", "ASC"], ["start_time", "ASC"]],
+    });
+
+    if (!examsTimetables.length) {
+      return res.status(200).json({
+        status: true,
+        message: "No upcoming exams found.",
+        count: 0,
+        data: [],
+      });
+    }
+
+    const data = examsTimetables.map((t) => ({
+      id: t.id,
+      exam_date: t.exam_date,
+      start_time: t.start_time,
+      end_time: t.end_time,
+      room_no: t.room_no,
+      class: t.class
+        ? { id: t.class.id, class_name: t.class.class_name }
+        : null,
+      section: t.section
+        ? { id: t.section.id, sectionName: t.section.sectionName }
+        : null,
+      subject: t.subject
+        ? { id: t.subject.id, subject_name: t.subject.subject_name }
+        : null,
+      exam: t.exam
+        ? { id: t.exam.id, exam_name: t.exam.exam_name }
+        : null,
+      teacher: t.teacher
+        ? { id: t.teacher.id, name: t.teacher.name }
+        : null,
+    }));
+
+    return res.status(200).json({
+      status: true,
+      message: "Upcoming exam timetable fetched successfully.",
+      count: data.length,
+      data,
+    });
+  } catch (err) {
+    console.error("Get Upcoming Exam Timetable Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
 exports.getTodayExamTimetable = async (req, res) => {
   try {
     const { date } = req.query;

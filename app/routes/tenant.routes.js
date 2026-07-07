@@ -133,6 +133,7 @@ router.put("/updatehomeworkById/:id", auth, loadContext, homeworkController.upda
 router.put("/homework/:id/publish", auth, loadContext, homeworkController.publishHomework);
 router.delete("/deletehomeworkById/:id", auth, loadContext, homeworkController.deleteHomework);
 router.get("/pendinghomeworkbyteacher",auth, loadContext, homeworkController.getPendingHomeworkByTeacher);
+router.get("/homeworkthisweek", auth, loadContext, homeworkController.getThisWeekHomework);
 
 // Homework Submissions
 router.post("/createhomeworksubmission", auth, loadContext, upload.any(), homeworkSubmissionController.createHomeworkSubmission);
@@ -251,6 +252,7 @@ router.delete("/deleteexams-timetableById/:id", auth, loadContext, examsTimetabl
 router.get("/getexam-subjects", auth, loadContext, examsTimetableController.getExamSubjects);
 router.get("/examtimetableByTeacherId/:teacherId", auth, loadContext, examsTimetableController.getExamsTimetableByTeacherId);
 router.get("/todayexamtimetable", auth, loadContext, examsTimetableController.getTodayExamTimetable);
+router.get("/upcomingexams", auth, loadContext, examsTimetableController.getUpcomingExamTimetable);
 
 // Complaints
 router.get("/getallcomplaints", auth, loadContext, complaintController.getComplaints);
@@ -479,5 +481,9 @@ router.get("/getstudentfeesummary/:studentId", auth, loadContext, studentFeeSumm
 
 // Pending Fee Summary
 router.get("/getallpendingsummary", auth, loadContext, studentFeeSummaryController.getAllPendingFeeSummary);
+
+// Setup Status
+const setupStatusController = require("../controllers/tenant/setupStatus");
+router.get("/setupstatus", auth, loadContext, setupStatusController.getStatus);
 
 module.exports = router;
