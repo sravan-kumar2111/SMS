@@ -106,6 +106,8 @@ const syncAllTenants = async () => {
       await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS "net_salary";`).catch(() => {});
       await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS "payment_status";`).catch(() => {});
       await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS "payment_date";`).catch(() => {});
+      await sequelize.query(`ALTER TABLE staffs ADD COLUMN IF NOT EXISTS "image" VARCHAR(255);`).catch(() => {});
+      await sequelize.query(`ALTER TABLE parents ADD COLUMN IF NOT EXISTS "image" VARCHAR(255);`).catch(() => {});
 
       console.log(`✅ Tenant DB synced: ${dbName}`);
     } catch (err) {
@@ -136,6 +138,8 @@ const syncAllTenants = async () => {
           await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS "net_salary";`).catch(() => {});
           await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS "payment_status";`).catch(() => {});
           await sequelize.query(`ALTER TABLE payrolls DROP COLUMN IF EXISTS "payment_date";`).catch(() => {});
+          await sequelize.query(`ALTER TABLE staffs ADD COLUMN IF NOT EXISTS "image" VARCHAR(255);`).catch(() => {});
+          await sequelize.query(`ALTER TABLE parents ADD COLUMN IF NOT EXISTS "image" VARCHAR(255);`).catch(() => {});
 
           console.log(`✅ Tenant DB synced: ${dbName}`);
         } catch (recoverErr) {

@@ -33,11 +33,6 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: true
     },
  
-    students: {
-      type: DataTypes.ARRAY(DataTypes.UUID), // Array of student IDs
-      allowNull: true
-    },
-
     address: {
       type: DataTypes.TEXT
     },
@@ -63,6 +58,11 @@ module.exports = (sequelize, DataTypes) => {
     status: {
       type: DataTypes.ENUM("inactive", "active"),
       defaultValue: "active"
+    },
+
+    image: {
+      type: DataTypes.STRING,
+      allowNull: true
     }
  
   }, {

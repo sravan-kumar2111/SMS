@@ -1,4 +1,6 @@
 
+const { Op } = require("sequelize");
+
 const StaffModel = require("./staff");
 const StaffAttendanceModel = require("./staffAttendance");
 const AnnouncementsModel = require("./announcements");
@@ -45,6 +47,7 @@ const RecordFeePaymentModel = require("./RecordFeePayment");
 const FeeHeadMasterModel = require("./FeeHeadMaster");
 const FeeStructureModel = require("./FeeStructure");
 const StudentFeeAssignmentModel = require("./StudentFeeAssignment");
+const ParentStudentModel = require("./parentStudent");
 
 const modelsCache = new WeakMap();
 
@@ -114,9 +117,13 @@ async function defineModels(sequelize) {
     FeeHeadMaster: FeeHeadMasterModel(sequelize, DataTypes),
     FeeStructure: FeeStructureModel(sequelize, DataTypes),
     StudentFeeAssignment: StudentFeeAssignmentModel(sequelize, DataTypes),
+    ParentStudent: ParentStudentModel(sequelize, DataTypes),
   };
 
-  // Migrate missing columns on existing tables BEFORE sync
+  // Create tables first so all ALTER TABLE statements below succeed
+  await sequelize.sync();
+
+  // Migrate missing columns on existing tables AFTER sync
   try {
     await sequelize.query(
       `ALTER TABLE attendances ADD COLUMN IF NOT EXISTS "studentId" VARCHAR(255);`
@@ -653,10 +660,6 @@ async function defineModels(sequelize) {
     console.error("Admission number uniqueness migration warning:", admissionNumberMigrateErr.message);
   }
 
-  // Drop reports table — no longer needed
-  // Create tables if not exist (NO alter — avoids PG catalog corruption)
-  await sequelize.sync();
-
   // Create unique indexes after sync (model doesn't define them to avoid sync conflicts)
   try {
     await sequelize.query(
@@ -684,10 +687,93 @@ async function defineModels(sequelize) {
     console.error("Migration warning:", migrateErr.message);
   }
 
+  // Migrate parent–student relationship from parents.students[] → Student.parentId → junction table
+  try {
+    const ParentStudentModel = models.ParentStudent;
+    const StudentModel = models.Student;
+
+    // 1. Migrate old parents.students[] array → Student.parentId (legacy)
+    const [parentColExists] = await sequelize.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name='parents' AND column_name='students'`
+    );
+    if (parentColExists.length) {
+      const ParentModel = models.Parent;
+      const oldParents = await ParentModel.findAll({
+        where: sequelize.where(
+          sequelize.fn('array_length', sequelize.col('students'), 1),
+          '>',
+          0
+        ),
+        attributes: ['id', 'students'],
+      });
+      for (const p of oldParents) {
+        if (p.students && p.students.length > 0) {
+          await StudentModel.update(
+            { parentId: p.id },
+            { where: { id: { [Op.in]: p.students }, parentId: null } }
+          );
+        }
+      }
+      await sequelize.query(`ALTER TABLE parents DROP COLUMN IF EXISTS students;`);
+      console.log("Migrated parents.students array → Student.parentId");
+    }
+
+    // 2. Populate junction table from existing Student.parentId
+    const studentsWithParent = await StudentModel.findAll({
+      where: { parentId: { [Op.ne]: null } },
+      attributes: ['id', 'parentId'],
+    });
+    for (const s of studentsWithParent) {
+      const existing = await ParentStudentModel.findOne({
+        where: { parentId: s.parentId, studentId: s.id },
+      });
+      if (!existing) {
+        await ParentStudentModel.create({ parentId: s.parentId, studentId: s.id });
+      }
+    }
+    if (studentsWithParent.length > 0) {
+      console.log(`Migrated ${studentsWithParent.length} Student.parentId → parent_students junction`);
+    }
+
+    // 3. Link same-email parents to the same students (e.g. Father + Mother)
+    const ParentModel = models.Parent;
+    const linkedParents = await ParentModel.findAll({
+      where: { email: { [Op.ne]: null } },
+      attributes: ['id', 'email', 'school_id'],
+    });
+    const emailGroups = {};
+    for (const p of linkedParents) {
+      if (!emailGroups[p.email]) emailGroups[p.email] = [];
+      emailGroups[p.email].push(p);
+    }
+    for (const group of Object.values(emailGroups)) {
+      if (group.length < 2) continue;
+      const allParentIds = group.map(p => p.id);
+      const linkedStudentIds = await ParentStudentModel.findAll({
+        where: { parentId: { [Op.in]: allParentIds } },
+        attributes: ['studentId'],
+      });
+      const studentIdSet = new Set(linkedStudentIds.map(r => r.studentId));
+      if (studentIdSet.size === 0) continue;
+      for (const parent of group) {
+        for (const studentId of studentIdSet) {
+          const exists = await ParentStudentModel.findOne({
+            where: { parentId: parent.id, studentId },
+          });
+          if (!exists) {
+            await ParentStudentModel.create({ parentId: parent.id, studentId });
+          }
+        }
+      }
+    }
+  } catch (parentStudentMigrateErr) {
+    console.error("Parent–student migration warning:", parentStudentMigrateErr.message);
+  }
+
   // ===========================
   // Associations
   // ===========================
-  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Payslip, Payroll } = models;
+  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, ParentStudent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Payslip, Payroll } = models;
 
   Section.belongsTo(Class, { foreignKey: "classId", as: "class" });
 
@@ -719,6 +805,9 @@ async function defineModels(sequelize) {
   Student.belongsTo(Section, { foreignKey: "sectionId", as: "sectionDetail" });
   Student.belongsTo(Class, { foreignKey: "class_id", as: "classDetail" });
   Student.belongsTo(AcademicYear, { foreignKey: "academicYearId", as: "academicYear" });
+
+  Parent.belongsToMany(Student, { through: ParentStudent, foreignKey: "parentId", otherKey: "studentId", as: "students" });
+  Student.belongsToMany(Parent, { through: ParentStudent, foreignKey: "studentId", otherKey: "parentId", as: "parents" });
 
 
   Subject.belongsTo(Class, { foreignKey: "class_id", as: "class" });

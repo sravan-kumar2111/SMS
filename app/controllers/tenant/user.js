@@ -396,7 +396,7 @@ exports.verifyOtp = async (req, res) => {
       });
     }
 
-    const { Staff, Parent: Parents } = await getTenantModels(organization.id);
+    const { Staff, Parent: Parents, Student } = await getTenantModels(organization.id);
 
     let user = null;
     let userType = null;
@@ -550,20 +550,45 @@ exports.verifyOtp = async (req, res) => {
        console.error("❌ Redis set failed:", redisErr.message);
      }
 
-     return res.status(200).json({
-       status: true,
-       message: "OTP verified successfully",
-       token,
-       userType,
-       userId: user.id,
-       email: user.email,
-       name: user.name,
-       role: role ? { id: role.id, name: role.name } : null,
-       permissions,
-       academicYear: academicYear
-         ? { id: academicYear.id, yearName: academicYear.yearName }
-         : null,
-     });
+      let parent = null;
+      let students = [];
+
+      if (userType === "parent") {
+        const studentRecords = await user.getStudents({
+          attributes: ["id", "first_name", "last_name", "roll_number", "class_id", "sectionId"],
+        });
+        students = studentRecords.map((s) => ({
+          id: s.id,
+          name: `${s.first_name} ${s.last_name || ""}`.trim(),
+          roll_number: s.roll_number,
+          class_id: s.class_id,
+          sectionId: s.sectionId,
+        }));
+        parent = {
+          id: user.id,
+          parent_name: user.parent_name,
+          email: user.email,
+          phone: user.phone,
+          school_id: user.school_id,
+        };
+      }
+
+      return res.status(200).json({
+        status: true,
+        message: "OTP verified successfully",
+        token,
+        userType,
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        image: user.image,
+        role: role ? { id: role.id, name: role.name } : null,
+        permissions,
+        academicYear: academicYear
+          ? { id: academicYear.id, yearName: academicYear.yearName }
+          : null,
+        ...(userType === "parent" && { parent, students }),
+      });
 
    } catch (err) {
      console.error("Verify OTP error:", err);
@@ -592,7 +617,7 @@ exports.getUserById = async (req, res) => {
     }
 
     const organization = await school.findByPk(organization_id, {
-      attributes: ["id", "PrincipalName"],
+      attributes: ["id", "PrincipalName", "image", "logo"],
     });
 
     const { Staff, Parent: Parents, Student } = await getTenantModels(organization_id);
@@ -633,10 +658,8 @@ exports.getUserById = async (req, res) => {
 
     const userData = { ...user.toJSON(), otp: undefined, otp_expiry: undefined };
 
-    if (userType === "parent" && Array.isArray(userData.students) && userData.students.length) {
-      const { Op } = require("sequelize");
-      const studentRecords = await Student.findAll({
-        where: { id: { [Op.in]: userData.students } },
+    if (userType === "parent") {
+      const studentRecords = await user.getStudents({
         attributes: ["id", "first_name", "last_name"],
       });
       userData.students = studentRecords.map((s) => ({
@@ -652,6 +675,8 @@ exports.getUserById = async (req, res) => {
       role: role ? { id: role.id, name: role.name } : null,
       permissions,
       principalName: organization ? organization.PrincipalName : null,
+      schoolImage: organization ? organization.image : null,
+      schoolLogo: organization ? organization.logo : null,
     });
 
   } catch (err) {

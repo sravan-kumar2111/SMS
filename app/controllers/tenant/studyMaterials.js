@@ -1,6 +1,7 @@
 const { Op } = require("sequelize");
 const fs = require("fs");
 const path = require("path");
+const { getFileStream, extractKeyFromUrl } = require("../../../services/s3Service");
 
 async function attachRelated(materials, models) {
   const { Class, Section, Subject, Staff } = models;
@@ -285,31 +286,30 @@ exports.downloadStudyMaterial = async (req, res) => {
       });
     }
 
-    const filePath = path.resolve(material.pdf);
-
-    if (!fs.existsSync(filePath)) {
+    const key = extractKeyFromUrl(material.pdf);
+    if (!key) {
       return res.status(404).json({
         status: false,
         message: "File not found on server",
       });
     }
 
-    return res.download(
-      filePath,
-      path.basename(filePath),
-      (err) => {
-        if (err) {
-          console.error("Download Error:", err);
+    const s3Object = await getFileStream(key);
+    const filename = material.title
+      ? material.title.replace(/[^a-zA-Z0-9_-]/g, "_") + path.extname(key)
+      : path.basename(key);
 
-          if (!res.headersSent) {
-            return res.status(500).json({
-              status: false,
-              message: "Error downloading file",
-            });
-          }
-        }
+    res.setHeader("Content-Type", s3Object.ContentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    s3Object.Body.pipe(res).on("error", (err) => {
+      console.error("Download Error:", err);
+      if (!res.headersSent) {
+        return res.status(500).json({
+          status: false,
+          message: "Error downloading file",
+        });
       }
-    );
+    });
   } catch (err) {
     console.error("Download Study Material Error:", err);
 

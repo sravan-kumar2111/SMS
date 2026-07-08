@@ -10,7 +10,6 @@ exports.addHomework = async (req, res) => {
       title,
       description,
       submission_date,
-      attachments,
       is_published,
       academicYearId: bodyAcademicYearId,
     } = req.body;
@@ -21,6 +20,10 @@ exports.addHomework = async (req, res) => {
 
     const { Homework } = req.tenantModels;
 
+    const attachments = req.files && req.files.length > 0
+      ? req.files.map(f => f.path)
+      : [];
+
     const newHomework = await Homework.create({
       class_id,
       section_id,
@@ -30,7 +33,7 @@ exports.addHomework = async (req, res) => {
       description,
       submission_date,
       academicYearId: bodyAcademicYearId || req.context.academicYearId || null,
-      attachments: attachments || [],
+      attachments,
       is_published: is_published || false,
     });
 

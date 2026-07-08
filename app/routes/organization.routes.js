@@ -11,11 +11,12 @@ const checkPermission = require("../middleware/checkPermission");
 const loadContext = require("../middleware/loadContext");
 const auth = require("../middleware/auth");
 
-const upload = require("../middleware/upload"); // multer config
+const upload = require("../middleware/upload"); // multer config (local disk — for XLSX)
+const uploadS3 = require("../middleware/uploadS3"); // multer + S3 (for persistent files)
 
 router.post(
   "/register",
-  upload.any(),
+  uploadS3.any(),
   schoolcontroller.registerSchool
 );
 // router.post("/demoRequest", democontroller.createDemo);
@@ -23,7 +24,7 @@ router.post(
 router.delete("/deleteschool/:id",auth,loadContext, checkPermission("Schools", "delete"),schoolcontroller.deleteSchool);
 router.get("/getSchoolDetails",auth,loadContext, checkPermission("Schools", "read"),schoolcontroller.getSchoolDetails);
 router.get("/getschooldetails/:id",auth,loadContext, checkPermission("Schools", "read"),schoolcontroller.getSchoolDetails);
-router.put("/updateSchool/:id", auth, loadContext, checkPermission("Schools", "update"), upload.any(), schoolcontroller.updateSchool);
+router.put("/updateSchool/:id", auth, loadContext, checkPermission("Schools", "update"), uploadS3.any(), schoolcontroller.updateSchool);
 router.get("/getallschools", schoolcontroller.getAllSchools);
 router.get("/getallschooldetails", schoolcontroller.getAllSchoolDetails);
 

@@ -2,25 +2,24 @@ const { Op } = require("sequelize");
 const XLSX = require("xlsx");
 const fs = require("fs");
 
-const toArray = (val) => {
-  if (!val) return [];
-  if (Array.isArray(val)) return val;
-  if (typeof val === "string") {
-    try {
-      const parsed = JSON.parse(val);
-      return Array.isArray(parsed) ? parsed : [val];
-    } catch {
-      return [val];
-    }
-  }
-  return [val];
+const linkStudents = async (ParentStudent, parentId, studentIds, school_id) => {
+  if (!studentIds || !studentIds.length) return;
+  const StudentModel = ParentStudent.sequelize.model("Student");
+  const students = await StudentModel.findAll({
+    where: { id: { [Op.in]: studentIds }, school_id },
+    attributes: ["id"],
+  });
+  const entries = students.map(s => ({ parentId, studentId: s.id }));
+  await ParentStudent.bulkCreate(entries, { ignoreDuplicates: true });
+};
+
+const unlinkStudents = async (ParentStudent, parentId) => {
+  await ParentStudent.destroy({ where: { parentId } });
 };
 
 exports.addParents = async (req, res) => {
   try {
     let { school_id, parents } = req.body || {};
-
-    // ✅ Get school_id from token if not provided
     school_id = school_id || req.user.school_id;
 
     if (!school_id) {
@@ -30,15 +29,10 @@ exports.addParents = async (req, res) => {
       });
     }
 
-
-
-    const { Parent } = req.tenantModels;
+    const { Parent, ParentStudent } = req.tenantModels;
 
     let parentList = [];
 
-    /* ===============================
-        1️⃣ PARSE EXCEL FILE IF UPLOADED
-    =============================== */
     if (req.file) {
       const workbook = XLSX.readFile(req.file.path);
       const sheetName = workbook.SheetNames[0];
@@ -54,17 +48,17 @@ exports.addParents = async (req, res) => {
           occupation: row.occupation || null,
           email: row.email ? String(row.email).trim() : null,
           phone: row.phone ? String(row.phone).trim() : null,
-          students: row.students ? (Array.isArray(row.students) ? row.students : []) : [],
           address: row.address || null,
+          image: row.image ? String(row.image).trim() : null,
           status: "active",
+          studentIds: row.students
+            ? (Array.isArray(row.students) ? row.students : [])
+            : [],
         }));
 
       parentList.push(...excelParents);
     }
 
-    /* ===============================
-        2️⃣ MANUAL PARENT INPUT (JSON)
-    =============================== */
     if (Array.isArray(parents)) {
       const manualParents = parents
         .filter(p => p.parent_name)
@@ -75,9 +69,10 @@ exports.addParents = async (req, res) => {
           occupation: p.occupation || null,
           email: p.email?.trim() || null,
           phone: p.phone?.trim() || null,
-          students: p.students || [],
           address: p.address || null,
+          image: p.image?.trim() || null,
           status: "active",
+          studentIds: p.students || [],
         }));
 
       parentList.push(...manualParents);
@@ -90,19 +85,11 @@ exports.addParents = async (req, res) => {
       });
     }
 
-    /* ===============================
-        3️⃣ REMOVE DUPLICATES (email)
-    =============================== */
     parentList = parentList.filter(
       (p, i, self) =>
-        i === self.findIndex(
-          x => x.email && x.email === p.email
-        )
+        i === self.findIndex(x => x.email && x.email === p.email)
     );
 
-    /* ===============================
-        4️⃣ REMOVE EXISTING PARENTS
-    =============================== */
     const existingParents = await Parent.findAll({
       attributes: ["email"],
       where: { school_id, email: { [Op.ne]: null } },
@@ -122,10 +109,12 @@ exports.addParents = async (req, res) => {
       });
     }
 
-    /* ===============================
-        5️⃣ BULK INSERT
-    =============================== */
-    const createdParents = await Parent.bulkCreate(newParents);
+    const parentsToCreate = newParents.map(({ studentIds, ...rest }) => rest);
+    const createdParents = await Parent.bulkCreate(parentsToCreate);
+
+    for (let i = 0; i < createdParents.length; i++) {
+      await linkStudents(ParentStudent, createdParents[i].id, newParents[i].studentIds, school_id);
+    }
 
     return res.status(201).json({
       status: true,
@@ -143,7 +132,7 @@ exports.addParents = async (req, res) => {
 
 exports.addParent = async (req, res) => {
   try {
-    const { Parent } = req.tenantModels;
+    const { Parent, ParentStudent } = req.tenantModels;
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     const parentArray = Array.isArray(req.body)
@@ -154,7 +143,6 @@ exports.addParent = async (req, res) => {
 
     if (parentArray) {
       const school_id = req.body?.school_id || req.user?.school_id;
-
       if (!school_id) {
         return res.status(400).json({ status: false, message: "school_id is required" });
       }
@@ -168,9 +156,10 @@ exports.addParent = async (req, res) => {
           occupation: p.occupation || null,
           email: p.email?.trim() || null,
           phone: p.phone?.trim() || null,
-          students: toArray(p.students),
           address: p.address || null,
+          image: p.image?.trim() || null,
           status: "active",
+          studentIds: Array.isArray(p.students) ? p.students : [],
         }));
 
       if (!entries.length) {
@@ -178,8 +167,8 @@ exports.addParent = async (req, res) => {
       }
 
       for (const entry of entries) {
-        if (entry.students.length) {
-          const invalidIds = entry.students.filter(id => !uuidRegex.test(id));
+        if (entry.studentIds.length) {
+          const invalidIds = entry.studentIds.filter(id => !uuidRegex.test(id));
           if (invalidIds.length) {
             return res.status(400).json({
               status: false,
@@ -189,7 +178,12 @@ exports.addParent = async (req, res) => {
         }
       }
 
-      const created = await Parent.bulkCreate(entries);
+      const toCreate = entries.map(({ studentIds, ...rest }) => rest);
+      const created = await Parent.bulkCreate(toCreate);
+
+      for (let i = 0; i < created.length; i++) {
+        await linkStudents(ParentStudent, created[i].id, entries[i].studentIds, school_id);
+      }
 
       return res.status(201).json({
         status: true,
@@ -199,8 +193,9 @@ exports.addParent = async (req, res) => {
     }
 
     let { parent_name, relation, occupation, email, phone, students, address, school_id } = req.body;
-
     school_id = school_id || req.user?.school_id;
+    if (email) email = email.trim();
+    if (phone) phone = phone.trim();
 
     if (!parent_name) {
       return res.status(400).json({ status: false, message: "parent_name is required" });
@@ -214,8 +209,7 @@ exports.addParent = async (req, res) => {
       const occupations = Array.isArray(req.body.occupation) ? req.body.occupation : [];
       const emails = Array.isArray(req.body.email) ? req.body.email : [];
       const phones = Array.isArray(req.body.phone) ? req.body.phone : [];
-
-      const studentsArr = toArray(students);
+      const studentIdsArr = Array.isArray(students) ? students : [];
 
       const entries = parent_name.map((name, i) => ({
         school_id,
@@ -224,12 +218,18 @@ exports.addParent = async (req, res) => {
         occupation: occupations[i] || null,
         email: emails[i]?.trim() || null,
         phone: phones[i]?.trim() || null,
-        students: studentsArr,
         address: address || null,
+        image: Array.isArray(req.body.image) ? (req.body.image[i]?.trim() || null) : (req.body.image?.trim() || null),
         status: "active",
+        studentIds: studentIdsArr,
       }));
 
-      const created = await Parent.bulkCreate(entries);
+      const toCreate = entries.map(({ studentIds, ...rest }) => rest);
+      const created = await Parent.bulkCreate(toCreate);
+
+      for (let i = 0; i < created.length; i++) {
+        await linkStudents(ParentStudent, created[i].id, entries[i].studentIds, school_id);
+      }
 
       return res.status(201).json({
         status: true,
@@ -248,10 +248,9 @@ exports.addParent = async (req, res) => {
       }
     }
 
-    const studentsArr = toArray(students);
-
-    if (studentsArr.length > 0) {
-      const invalidIds = studentsArr.filter(id => !uuidRegex.test(id));
+    const studentIdsArr = Array.isArray(students) ? students : [];
+    if (studentIdsArr.length > 0) {
+      const invalidIds = studentIdsArr.filter(id => !uuidRegex.test(id));
       if (invalidIds.length > 0) {
         return res.status(400).json({
           status: false,
@@ -260,17 +259,22 @@ exports.addParent = async (req, res) => {
       }
     }
 
+    const uploadedFile = req.files?.find(f => ["image", "photo"].some(p => f.fieldname.trim().startsWith(p)));
+    const imageUrl = uploadedFile ? uploadedFile.location : (req.body.image || null);
+
     const newParent = await Parent.create({
       parent_name,
       relation,
       occupation,
       email,
       phone,
-      students: studentsArr,
       address,
+      image: imageUrl,
       school_id,
       status: "active",
     });
+
+    await linkStudents(ParentStudent, newParent.id, studentIdsArr, school_id);
 
     return res.status(201).json({
       status: true,
@@ -291,7 +295,7 @@ exports.getParents = async (req, res) => {
     let { status, school_id, relation } = req.query;
     school_id = school_id || req.user.school_id;
 
-    const { Parent } = req.tenantModels;
+    const { Parent, Student } = req.tenantModels;
 
     const where = {};
     if (status) where.status = status;
@@ -300,6 +304,14 @@ exports.getParents = async (req, res) => {
 
     const parents = await Parent.findAll({
       where,
+      include: [
+        {
+          model: Student,
+          as: "students",
+          attributes: ["id", "first_name", "last_name", "roll_number", "class_id", "sectionId"],
+          through: { attributes: [] },
+        },
+      ],
       order: [["createdAt", "DESC"]],
     });
 
@@ -322,9 +334,19 @@ exports.getParentById = async (req, res) => {
     const { id } = req.params;
     const school_id = req.user.school_id;
 
-    const { Parent } = req.tenantModels;
+    const { Parent, Student } = req.tenantModels;
 
-    const parent = await Parent.findOne({ where: { id, school_id } });
+    const parent = await Parent.findOne({
+      where: { id, school_id },
+      include: [
+        {
+          model: Student,
+          as: "students",
+          attributes: ["id", "first_name", "last_name", "roll_number", "class_id", "sectionId"],
+          through: { attributes: [] },
+        },
+      ],
+    });
 
     if (!parent) {
       return res.status(404).json({
@@ -351,7 +373,7 @@ exports.updateParent = async (req, res) => {
     const { id } = req.params;
     const school_id = req.user.school_id;
 
-    const { Parent } = req.tenantModels;
+    const { Parent, ParentStudent } = req.tenantModels;
 
     const parent = await Parent.findOne({ where: { id, school_id } });
 
@@ -372,12 +394,41 @@ exports.updateParent = async (req, res) => {
       }
     }
 
-    await parent.update(req.body);
+    const { students: newStudentIds, ...updateFields } = req.body;
+    await parent.update(updateFields);
+
+    if (newStudentIds !== undefined) {
+      const studentIdsArr = Array.isArray(newStudentIds) ? newStudentIds : [];
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const invalidIds = studentIdsArr.filter(id => !uuidRegex.test(id));
+      if (invalidIds.length > 0) {
+        return res.status(400).json({
+          status: false,
+          message: `Invalid student ID format: ${invalidIds[0]}`,
+        });
+      }
+
+      await unlinkStudents(ParentStudent, id);
+      await linkStudents(ParentStudent, id, studentIdsArr, school_id);
+    }
+
+    const { Student } = req.tenantModels;
+    const updatedParent = await Parent.findOne({
+      where: { id, school_id },
+      include: [
+        {
+          model: Student,
+          as: "students",
+          attributes: ["id", "first_name", "last_name", "roll_number", "class_id", "sectionId"],
+          through: { attributes: [] },
+        },
+      ],
+    });
 
     return res.status(200).json({
       status: true,
       message: "Parent updated successfully",
-      data: parent,
+      data: updatedParent,
     });
   } catch (err) {
     console.error("Update Parent Error:", err);
@@ -393,7 +444,7 @@ exports.deleteParent = async (req, res) => {
     const { id } = req.params;
     const school_id = req.user.school_id;
 
-    const { Parent } = req.tenantModels;
+    const { Parent, ParentStudent } = req.tenantModels;
 
     const parent = await Parent.findOne({ where: { id, school_id } });
 
@@ -404,6 +455,7 @@ exports.deleteParent = async (req, res) => {
       });
     }
 
+    await unlinkStudents(ParentStudent, id);
     await parent.update({ status: "inactive" });
 
     return res.status(200).json({

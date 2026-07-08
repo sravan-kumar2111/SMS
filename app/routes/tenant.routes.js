@@ -12,6 +12,7 @@ const staffController = require("../controllers/tenant/staff");
 const studentController = require("../controllers/tenant/students");
 const parentController = require("../controllers/tenant/parents");
 const upload = require("../middleware/upload");
+const uploadS3 = require("../middleware/uploadS3");
 const receiptController = require("../controllers/tenant/Receipt");
 const ledgerController = require("../controllers/tenant/Ledger");
 const admissionController = require("../controllers/tenant/adminssions");
@@ -65,16 +66,16 @@ router.get("/staffloginstatus", auth, loadContext, staffController.getStaffLogin
 router.get("/getallstaff", auth, loadContext, staffController.getStaff);
 router.get("/getstaffById/:id", auth, loadContext, staffController.getStaffById);
 router.get("/getstaffdetailsById/:id", auth, loadContext, staffController.getStaffDetailsById);
-router.post("/staff", auth, loadContext, staffController.addStaff);
+router.post("/staff", auth, loadContext, uploadS3.any(), staffController.addStaff);
 router.post("/staff/bulk", auth, loadContext, upload.single("file"), staffController.addStaffBulk);
-router.put("/updatestaffById/:id", auth, loadContext, staffController.updateStaff);
+router.put("/updatestaffById/:id", auth, loadContext, uploadS3.any(), staffController.updateStaff);
 router.delete("/deletestaffById/:id", auth, loadContext, staffController.deleteStaff);
 
 // Students
 router.post("/studentlogin", studentController.studentLogin);
 router.get("/getallstudents", auth, loadContext, studentController.getStudents);
 router.get("/getstudentsById/:id", auth, loadContext, studentController.getStudentById);
-router.post("/createstudents", auth, loadContext, studentController.addStudent);
+router.post("/createstudents", auth, loadContext, uploadS3.any(), studentController.addStudent);
 router.post("/students/bulk", auth, loadContext, upload.single("file"), studentController.addStudents);
 router.put("/updatestudentById/:id", auth, loadContext, studentController.updateStudent);
 router.delete("/deletestudentById/:id", auth, loadContext, studentController.deleteStudent);
@@ -83,7 +84,7 @@ router.get("/getstudentsbyteacher", auth, loadContext, studentController.getStud
 // Parents
 router.get("/getallparents", auth, loadContext, parentController.getParents);
 router.get("/getparentById/:id", auth, loadContext, parentController.getParentById);
-router.post("/createparents", auth, loadContext, parentController.addParent);
+router.post("/createparents", auth, loadContext, uploadS3.any(), parentController.addParent);
 router.post("/parents/bulk", auth, loadContext, upload.single("file"), parentController.addParents);
 router.put("/updateparentById/:id", auth, loadContext, parentController.updateParent);
 router.delete("/deleteparentById/:id", auth, loadContext, parentController.deleteParent);
@@ -95,10 +96,10 @@ router.get("/getreceiptById/:id", auth, loadContext, receiptController.getReceip
 router.get("/searchstudents", auth, loadContext, receiptController.searchStudents);
 
 // Ledger
-router.post("/createledgerentry", auth, loadContext, upload.single("attachment"), ledgerController.createLedgerEntry);
+router.post("/createledgerentry", auth, loadContext, uploadS3.single("attachment"), ledgerController.createLedgerEntry);
 router.get("/getalledgerentries", auth, loadContext, ledgerController.getAllLedgerEntries);
 router.get("/getledgerentryById/:id", auth, loadContext, ledgerController.getLedgerEntryById);
-router.put("/updateledgerentryById/:id", auth, loadContext, upload.single("attachment"), ledgerController.updateLedgerEntry);
+router.put("/updateledgerentryById/:id", auth, loadContext, uploadS3.single("attachment"), ledgerController.updateLedgerEntry);
 router.delete("/deleteledgerentryById/:id", auth, loadContext, ledgerController.deleteLedgerEntry);
 router.get("/gettotalexpensesbymonth", auth, loadContext, ledgerController.getTotalExpensesByMonth);
 router.get("/getbalancesheet", auth, loadContext, ledgerController.getBalanceSheet);
@@ -120,7 +121,7 @@ router.put("/shortlist-to-interview/:id", auth, loadContext, admissionController
 router.put("/shortlist-to-docs/:id", auth, loadContext, admissionController.shortlistToDocs);
 router.put("/confirm-admission/:id", auth, loadContext, admissionController.confirmAdmission);
 router.put("/decline-admission/:id", auth, loadContext, admissionController.declineAdmission);
-router.post("/uploadadmissiondocument/:id", auth, loadContext, upload.single("file"), admissionController.uploadAdmissionDocument);
+router.post("/uploadadmissiondocument/:id", auth, loadContext, uploadS3.single("file"), admissionController.uploadAdmissionDocument);
 router.get("/getadmissiondocuments/:admissionId", auth, loadContext, admissionController.getAdmissionDocuments);
 router.get("/getadmissionsthisweek", auth, loadContext, admissionController.getAdmissionsThisWeek);
 
@@ -128,7 +129,7 @@ router.get("/getadmissionsthisweek", auth, loadContext, admissionController.getA
 router.get("/gethomeworkByClass", auth, loadContext, homeworkController.getHomeworkByClass);
 router.get("/getallhomework", auth, loadContext, homeworkController.getHomeworks);
 router.get("/gethomeworkById/:id", auth, loadContext, homeworkController.getHomeworkById);
-router.post("/createhomework", auth, loadContext, homeworkController.addHomework);
+router.post("/createhomework", auth, loadContext, uploadS3.any(), homeworkController.addHomework);
 router.put("/updatehomeworkById/:id", auth, loadContext, homeworkController.updateHomework);
 router.put("/homework/:id/publish", auth, loadContext, homeworkController.publishHomework);
 router.delete("/deletehomeworkById/:id", auth, loadContext, homeworkController.deleteHomework);
@@ -136,12 +137,12 @@ router.get("/pendinghomeworkbyteacher",auth, loadContext, homeworkController.get
 router.get("/homeworkthisweek", auth, loadContext, homeworkController.getThisWeekHomework);
 
 // Homework Submissions
-router.post("/createhomeworksubmission", auth, loadContext, upload.any(), homeworkSubmissionController.createHomeworkSubmission);
+router.post("/createhomeworksubmission", auth, loadContext, uploadS3.any(), homeworkSubmissionController.createHomeworkSubmission);
 router.get("/getallhomeworksubmissions", auth, loadContext, homeworkSubmissionController.getAllHomeworkSubmissions);
 router.get("/gethomeworksubmissionById/:id", auth, loadContext, homeworkSubmissionController.getHomeworkSubmissionById);
 router.get("/getsubmissionsbyhomeworkId/:homeworkId", auth, loadContext, homeworkSubmissionController.getSubmissionsByHomeworkId);
 router.get("/getsubmissionsbystudentId/:studentId", auth, loadContext, homeworkSubmissionController.getSubmissionsByStudentId);
-router.put("/updatehomeworksubmissionById/:id", auth, loadContext, upload.any(), homeworkSubmissionController.updateHomeworkSubmission);
+router.put("/updatehomeworksubmissionById/:id", auth, loadContext, uploadS3.any(), homeworkSubmissionController.updateHomeworkSubmission);
 router.delete("/deletehomeworksubmissionById/:id", auth, loadContext, homeworkSubmissionController.deleteHomeworkSubmission);
 
 // Marks
@@ -301,12 +302,12 @@ router.get("/student-results", auth, loadContext, resultController.getStudentRes
 router.get("/class-student-results", auth, loadContext, resultController.getClassStudentResults);
 
 // Study Materials
-router.post("/createstudymaterial", auth, loadContext, upload.any(), studyMaterialController.addStudyMaterial);
+router.post("/createstudymaterial", auth, loadContext, uploadS3.any(), studyMaterialController.addStudyMaterial);
 router.get("/getallstudymaterials", auth, loadContext, studyMaterialController.getStudyMaterials);
 router.get("/getstudymaterialsbyfilter", auth, loadContext, studyMaterialController.getStudyMaterialsByFilter);
 router.get("/getstudymaterialById/:id", auth, loadContext, studyMaterialController.getStudyMaterialById);
 router.get("/downloadstudymaterial/:id", auth, loadContext, studyMaterialController.downloadStudyMaterial);
-router.put("/updatestudymaterialById/:id", auth, loadContext, upload.any(), studyMaterialController.updateStudyMaterial);
+router.put("/updatestudymaterialById/:id", auth, loadContext, uploadS3.any(), studyMaterialController.updateStudyMaterial);
 router.delete("/deletestudymaterialById/:id", auth, loadContext, studyMaterialController.deleteStudyMaterial);
 
 // Confirm Admissions

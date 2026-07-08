@@ -8,6 +8,8 @@ const { school } = require("../../model");
 const { connectTenant } = require("../../../config/tenantManager");
 const defineTenantModels = require("../../model/tenants/tenantModelsLoader");
 
+const trimVal = (v) => (typeof v === "string" ? v.trim() : v);
+
 
 exports.addStudents = async (req, res) => {
   try {
@@ -268,6 +270,10 @@ exports.addStudent = async (req, res) => {
       academicYearId,
     } = req.body;
 
+    // Extract uploaded image from S3
+    const uploadedFile = req.files?.find(f => ["photo", "image"].some(p => f.fieldname.trim().startsWith(p)));
+    const imageUrl = uploadedFile ? uploadedFile.location : (photo || null);
+
     const school_id = req.user.school_id;
 
     if (!first_name) {
@@ -285,16 +291,23 @@ exports.addStudent = async (req, res) => {
 
     const { Student, Section } = req.tenantModels;
 
-    const existingRoll = await Student.findOne({ where: { roll_number } });
+    const existingRoll = await Student.findOne({
+      where: {
+        roll_number: trimVal(roll_number),
+        class_id: trimVal(class_id) || null,
+        sectionId: trimVal(sectionId) || null,
+        academicYearId: trimVal(academicYearId) || req.context.academicYearId || null,
+      },
+    });
     if (existingRoll) {
       return res.status(400).json({
         status: false,
-        message: "Student with this roll number already exists",
+        message: "Student with this roll number already exists in this class/section",
       });
     }
 
     if (admission_number) {
-      const existingAdmission = await Student.findOne({ where: { admission_number } });
+      const existingAdmission = await Student.findOne({ where: { admission_number: trimVal(admission_number) } });
       if (existingAdmission) {
         return res.status(400).json({
           status: false,
@@ -303,8 +316,9 @@ exports.addStudent = async (req, res) => {
       }
     }
 
-    if (sectionId) {
-      const sectionData = await Section.findByPk(sectionId);
+    const trimmedSectionId = trimVal(sectionId);
+    if (trimmedSectionId) {
+      const sectionData = await Section.findByPk(trimmedSectionId);
 
       if (!sectionData) {
         return res.status(404).json({
@@ -314,7 +328,7 @@ exports.addStudent = async (req, res) => {
       }
 
       const currentStrength = await Student.count({
-        where: { sectionId, academicYearId: sectionData.academicYearId, status: "active" },
+        where: { sectionId: trimmedSectionId, academicYearId: sectionData.academicYearId, status: "active" },
       });
 
       if (currentStrength >= sectionData.totalStrength) {
@@ -327,32 +341,32 @@ exports.addStudent = async (req, res) => {
 
     const newStudent = await Student.create({
       school_id,
-      first_name,
-      last_name,
-      gender,
-      date_of_birth,
-      blood_group,
-      address,
-      photo,
-      class_id,
-      sectionId,
-      roll_number,
-      admission_number,
-      admission_date,
-      school_code,
-      academicYearId: academicYearId || req.context.academicYearId || null,
+      first_name: trimVal(first_name),
+      last_name: trimVal(last_name),
+      gender: trimVal(gender),
+      date_of_birth: trimVal(date_of_birth),
+      blood_group: trimVal(blood_group),
+      address: trimVal(address),
+      photo: imageUrl,
+      class_id: trimVal(class_id),
+      sectionId: trimVal(sectionId),
+      roll_number: trimVal(roll_number),
+      admission_number: trimVal(admission_number),
+      admission_date: trimVal(admission_date),
+      school_code: trimVal(school_code),
+      academicYearId: trimVal(academicYearId) || req.context.academicYearId || null,
       status: "active",
     });
 
-    if (class_id) {
+    if (trimVal(class_id)) {
       const { Class } = req.tenantModels;
-      await Class.increment("total_strength", { by: 1, where: { id: class_id } });
+      await Class.increment("total_strength", { by: 1, where: { id: trimVal(class_id) } });
     }
 
-    if (sectionId) {
-      const sectionData = await Section.findByPk(sectionId);
+    if (trimmedSectionId) {
+      const sectionData = await Section.findByPk(trimmedSectionId);
       const currentStrength = await Student.count({
-        where: { sectionId, academicYearId: sectionData.academicYearId, status: "active" },
+        where: { sectionId: trimmedSectionId, academicYearId: sectionData.academicYearId, status: "active" },
       });
 
       return res.status(201).json({
@@ -386,8 +400,8 @@ exports.getStudents = async (req, res) => {
     const { Student } = req.tenantModels;
 
     const where = { school_id };
-    if (class_id) where.class_id = class_id;
-    if (sectionId) where.sectionId = sectionId;
+    if (class_id) where.class_id = trimVal(class_id);
+    if (sectionId) where.sectionId = trimVal(sectionId);
     const ayId = academicYearId || req.context.academicYearId;
     if (ayId) {
       if (!uuidRegex.test(ayId)) {
@@ -489,7 +503,15 @@ exports.getStudentById = async (req, res) => {
     }
 
     const parents = await Parent.findAll({
-      where: { students: { [Op.contains]: [id] } },
+      include: [
+        {
+          model: Student,
+          as: "students",
+          where: { id },
+          attributes: [],
+          through: { attributes: [] },
+        },
+      ],
       attributes: [
         "id",
         "parent_name",
@@ -569,6 +591,12 @@ exports.updateStudent = async (req, res) => {
         updates[field] = req.body[field];
       }
     }
+
+    if (updates.roll_number) updates.roll_number = trimVal(updates.roll_number);
+    if (updates.admission_number) updates.admission_number = trimVal(updates.admission_number);
+    if (updates.class_id) updates.class_id = trimVal(updates.class_id);
+    if (updates.sectionId) updates.sectionId = trimVal(updates.sectionId);
+    if (updates.academicYearId) updates.academicYearId = trimVal(updates.academicYearId);
 
     if (updates.roll_number && updates.roll_number !== student.roll_number) {
       const existing = await Student.findOne({ where: { roll_number: updates.roll_number } });

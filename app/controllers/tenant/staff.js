@@ -68,6 +68,7 @@ exports.addStaff = async (req, res) => {
       bank_account_name,
       bank_account_number,
       ifsc_code,
+      image,
     } = req.body;
 
     school_id = req.schoolId;
@@ -113,6 +114,10 @@ exports.addStaff = async (req, res) => {
       }
     }
 
+    // Extract uploaded image from S3
+    const uploadedFile = req.files?.find(f => ["image", "photo"].some(p => f.fieldname.trim().startsWith(p)));
+    const imageUrl = uploadedFile ? uploadedFile.location : (image || null);
+
     const newStaff = await Staff.create({
       school_id,
       name,
@@ -129,6 +134,7 @@ exports.addStaff = async (req, res) => {
       bank_account_name,
       bank_account_number,
       ifsc_code,
+      image: imageUrl,
       status: "inactive",
     });
 
@@ -186,6 +192,7 @@ exports.addStaffBulk = async (req, res) => {
           bank_account_name: row.bank_account_name ? String(row.bank_account_name).trim() : null,
           bank_account_number: row.bank_account_number ? String(row.bank_account_number).trim() : null,
           ifsc_code: row.ifsc_code ? String(row.ifsc_code).trim() : null,
+          image: row.image ? String(row.image).trim() : null,
           status: "inactive",
         }));
 
@@ -212,6 +219,7 @@ exports.addStaffBulk = async (req, res) => {
           bank_account_name: s.bank_account_name?.trim() || null,
           bank_account_number: s.bank_account_number?.trim() || null,
           ifsc_code: s.ifsc_code?.trim() || null,
+          image: s.image?.trim() || null,
           status: "inactive",
         }));
 
@@ -404,6 +412,7 @@ exports.getStaff = async (req, res) => {
           qualification: staff.qualification,
           salary: staff.salary,
           emp_number: staff.emp_number,
+          academicYearId: staff.academicYearId,
           date_of_birth: staff.date_of_birth,
           date_of_join: staff.date_of_join,
           status: staff.status,
@@ -411,6 +420,7 @@ exports.getStaff = async (req, res) => {
           bank_account_name: staff.bank_account_name,
           bank_account_number: staff.bank_account_number,
           ifsc_code: staff.ifsc_code,
+          image: staff.image,
           leavesTaken,
           leavesPending,
           leavesBalance,
@@ -511,6 +521,7 @@ exports.getStaffById = async (req, res) => {
         qualification: staff.qualification,
         salary: staff.salary,
         emp_number: staff.emp_number,
+        academicYearId: staff.academicYearId,
         date_of_birth: staff.date_of_birth,
         date_of_join: staff.date_of_join,
         status: staff.status,
@@ -518,6 +529,7 @@ exports.getStaffById = async (req, res) => {
         bank_account_name: staff.bank_account_name,
         bank_account_number: staff.bank_account_number,
         ifsc_code: staff.ifsc_code,
+        image: staff.image,
         leavesTaken,
         leavesPending,
         leavesBalance,
@@ -532,6 +544,7 @@ exports.getStaffById = async (req, res) => {
     });
   }
 };
+exports.getStaffDetailsById
 
 exports.getStaffDetailsById = async (req, res) => {
   try {
@@ -624,6 +637,7 @@ exports.getStaffDetailsById = async (req, res) => {
         qualification: staff.qualification,
         salary: staff.salary,
         emp_number: staff.emp_number,
+        academicYearId: staff.academicYearId,
         date_of_birth: staff.date_of_birth,
         date_of_join: staff.date_of_join,
         status: staff.status,
@@ -631,6 +645,7 @@ exports.getStaffDetailsById = async (req, res) => {
         bank_account_name: staff.bank_account_name,
         bank_account_number: staff.bank_account_number,
         ifsc_code: staff.ifsc_code,
+        image: staff.image,
         leavesTaken,
         leavesPending,
         leavesBalance,
@@ -680,6 +695,12 @@ exports.updateStaff = async (req, res) => {
           message: "Staff with this email already exists",
         });
       }
+    }
+
+    // Extract uploaded image from S3
+    const uploadedFile = req.files?.find(f => ["image", "photo"].some(p => f.fieldname.trim().startsWith(p)));
+    if (uploadedFile) {
+      req.body.image = uploadedFile.location;
     }
 
     await staff.update(req.body);

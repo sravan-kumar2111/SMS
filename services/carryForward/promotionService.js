@@ -38,141 +38,115 @@ async function validatePromotions(sourceAyId, targetAyId, students, models) {
   }
 }
 
+async function createPromotedRecord(sourceAyId, targetAyId, studentId, overrides, models, transaction) {
+  const { Student } = models;
+  const sourceStudent = await Student.findOne({
+    where: { id: studentId, academicYearId: sourceAyId },
+    raw: true,
+    transaction,
+  });
+  const base = sourceStudent || await Student.findByPk(studentId, { raw: true, transaction });
+  if (!base) throw new Error(`Student ${studentId} not found`);
+
+  const newRecord = {
+    school_id: base.school_id,
+    first_name: base.first_name,
+    last_name: base.last_name,
+    gender: base.gender,
+    date_of_birth: base.date_of_birth,
+    blood_group: base.blood_group,
+    address: base.address,
+    photo: base.photo,
+    roll_number: "0",
+    admission_number: base.admission_number,
+    admission_date: base.admission_date,
+    school_code: base.school_code,
+    parentId: base.parentId,
+    academicYearId: targetAyId,
+    ...overrides,
+    status: "active",
+  };
+
+  await Student.create(newRecord, { transaction });
+}
+
+async function resequenceRollNumbers(targetAcademicYearId, models, transaction) {
+  const { Student } = models;
+
+  const students = await Student.findAll({
+    where: { academicYearId: targetAcademicYearId, status: "active" },
+    attributes: ["id", "class_id", "sectionId"],
+    order: [["class_id", "ASC"], ["sectionId", "ASC"], ["first_name", "ASC"], ["last_name", "ASC"]],
+    transaction,
+  });
+
+  const groups = {};
+  for (const student of students) {
+    const key = `${student.class_id}|${student.sectionId || "null"}`;
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(student);
+  }
+
+  for (const group of Object.values(groups)) {
+    for (let i = 0; i < group.length; i++) {
+      await Student.update(
+        { roll_number: String(i + 1) },
+        { where: { id: group[i].id }, transaction }
+      );
+    }
+  }
+}
+
 async function executePromotions(sourceAyId, targetAyId, students, models, transaction, idMap) {
   const { Student } = models;
 
   for (const s of students) {
     switch (s.action) {
-      case "PROMOTE": {
-        const sourceStudent = await Student.findOne({
-          where: { id: s.studentId, academicYearId: sourceAyId },
-          raw: true,
-          transaction,
-        });
-        if (!sourceStudent) {
-          const fallback = await Student.findByPk(s.studentId, { raw: true, transaction });
-          if (!fallback) throw new Error(`Student ${s.studentId} not found`);
-          const newRecord = {
-            school_id: fallback.school_id,
-            first_name: fallback.first_name,
-            last_name: fallback.last_name,
-            gender: fallback.gender,
-            date_of_birth: fallback.date_of_birth,
-            blood_group: fallback.blood_group,
-            address: fallback.address,
-            photo: fallback.photo,
-            class_id: s.classId,
-            sectionId: s.sectionId || null,
-            roll_number: fallback.roll_number,
-            admission_number: fallback.admission_number,
-            admission_date: fallback.admission_date,
-            academicYearId: targetAyId,
-            school_code: fallback.school_code,
-            parentId: fallback.parentId,
-            status: "active",
-          };
-          await Student.create(newRecord, { transaction });
-        } else {
-          const newRecord = {
-            school_id: sourceStudent.school_id,
-            first_name: sourceStudent.first_name,
-            last_name: sourceStudent.last_name,
-            gender: sourceStudent.gender,
-            date_of_birth: sourceStudent.date_of_birth,
-            blood_group: sourceStudent.blood_group,
-            address: sourceStudent.address,
-            photo: sourceStudent.photo,
-            class_id: s.classId,
-            sectionId: s.sectionId || null,
-            roll_number: sourceStudent.roll_number,
-            admission_number: sourceStudent.admission_number,
-            admission_date: sourceStudent.admission_date,
-            academicYearId: targetAyId,
-            school_code: sourceStudent.school_code,
-            parentId: sourceStudent.parentId,
-            status: "active",
-          };
-          await Student.create(newRecord, { transaction });
-        }
+      case "PROMOTE":
+        await createPromotedRecord(sourceAyId, targetAyId, s.studentId, {
+          class_id: s.classId,
+          sectionId: s.sectionId || null,
+        }, models, transaction);
         break;
-      }
 
       case "REPEAT": {
-        const sourceStudent = await Student.findOne({
+        const src = await Student.findOne({
           where: { id: s.studentId, academicYearId: sourceAyId },
+          attributes: ["sectionId"],
           raw: true,
           transaction,
         });
-        if (!sourceStudent) {
-          const fallback = await Student.findByPk(s.studentId, { raw: true, transaction });
-          if (!fallback) throw new Error(`Student ${s.studentId} not found`);
-          const newRecord = {
-            school_id: fallback.school_id,
-            first_name: fallback.first_name,
-            last_name: fallback.last_name,
-            gender: fallback.gender,
-            date_of_birth: fallback.date_of_birth,
-            blood_group: fallback.blood_group,
-            address: fallback.address,
-            photo: fallback.photo,
-            class_id: s.classId,
-            sectionId: fallback.sectionId,
-            roll_number: fallback.roll_number,
-            admission_number: fallback.admission_number,
-            admission_date: fallback.admission_date,
-            academicYearId: targetAyId,
-            school_code: fallback.school_code,
-            parentId: fallback.parentId,
-            status: "active",
-          };
-          await Student.create(newRecord, { transaction });
-        } else {
-          const newRecord = {
-            school_id: sourceStudent.school_id,
-            first_name: sourceStudent.first_name,
-            last_name: sourceStudent.last_name,
-            gender: sourceStudent.gender,
-            date_of_birth: sourceStudent.date_of_birth,
-            blood_group: sourceStudent.blood_group,
-            address: sourceStudent.address,
-            photo: sourceStudent.photo,
-            class_id: s.classId,
-            sectionId: sourceStudent.sectionId,
-            roll_number: sourceStudent.roll_number,
-            admission_number: sourceStudent.admission_number,
-            admission_date: sourceStudent.admission_date,
-            academicYearId: targetAyId,
-            school_code: sourceStudent.school_code,
-            parentId: sourceStudent.parentId,
-            status: "active",
-          };
-          await Student.create(newRecord, { transaction });
-        }
+        await createPromotedRecord(sourceAyId, targetAyId, s.studentId, {
+          class_id: s.classId,
+          sectionId: src?.sectionId || null,
+        }, models, transaction);
         break;
       }
 
       case "DROPOUT":
         await Student.update(
           { status: "inactive" },
-          { where: { id: s.studentId }, transaction }
+          { where: { id: s.studentId, academicYearId: sourceAyId }, transaction }
         );
         break;
 
       case "TRANSFERRED":
         await Student.update(
           { status: "transferred" },
-          { where: { id: s.studentId }, transaction }
+          { where: { id: s.studentId, academicYearId: sourceAyId }, transaction }
         );
         break;
 
       case "GRADUATED":
         await Student.update(
           { status: "graduated" },
-          { where: { id: s.studentId }, transaction }
+          { where: { id: s.studentId, academicYearId: sourceAyId }, transaction }
         );
         break;
     }
   }
+
+  await resequenceRollNumbers(targetAyId, models, transaction);
 }
 
-module.exports = { validatePromotions, executePromotions, VALID_ACTIONS };
+module.exports = { validatePromotions, createPromotedRecord, resequenceRollNumbers, executePromotions, VALID_ACTIONS };
