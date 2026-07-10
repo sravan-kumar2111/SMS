@@ -13,7 +13,7 @@ const rateLimiter = require("./core/rateLimiter");
 const errorHandler = require("./core/errorHandler");
 
 // DB Bootstrapping
-const { loadMasterDB, syncAllTenants } = require("./config/dbLoader");
+const { loadMasterDB } = require("./config/dbLoader");
 const seedMasterRBAC = require("./app/seeders/seedMasterRBAC");
 
 // Routes
@@ -81,7 +81,6 @@ async function bootstrap() {
 
     await loadMasterDB();
     await seedMasterRBAC();
-    await syncAllTenants();
 
     const PORT = process.env.PORT || 6000;
 

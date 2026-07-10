@@ -1185,7 +1185,7 @@ exports.generateMonthlyFeeCollectionReport = async (req, res) => {
 
     const parentIds = [...new Set(students.map((s) => s.parentId).filter(Boolean))];
     const parentsList = parentIds.length
-      ? await Parent.findAll({ where: { id: { [Op.in]: parentIds } }, attributes: ["id", "parent_name", "phone"] })
+      ? await Parent.findAll({ where: { id: { [Op.in]: parentIds } }, attributes: ["id", "father_name", "mother_name", "father_phone", "mother_phone"] })
       : [];
     const parentsMap = {};
     for (const p of parentsList) {
@@ -1366,7 +1366,7 @@ exports.generateMonthlyFeeCollectionReport = async (req, res) => {
         overdueList.push({
           student_id: a.studentId,
           student_name: `${student.first_name || ""} ${student.last_name || ""}`.trim(),
-          parent_contact: parentsMap[student.parentId]?.phone || null,
+          parent_contact: parentsMap[student.parentId]?.father_phone || parentsMap[student.parentId]?.mother_phone || null,
           class_name: student.classDetail?.class_name || null,
           section_name: student.sectionDetail?.sectionName || null,
           overdue_amount: actualDue,

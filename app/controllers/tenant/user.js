@@ -151,13 +151,28 @@ exports.loginUser = async (req, res) => {
     if (user) {
       userType = await resolveStaffRole(user.role);
     } else {
-      // ✅ 5. Check Parents
-      user = await Parents.findOne({
-        where: email
-          ? { email: email.trim() }
-          : { phone: phonenumber.trim() },
-        order: [["id", "ASC"]],
-      });
+      // ✅ 5. Check Parents (father_email/mother_email or father_phone/mother_phone)
+      if (email) {
+        user = await Parents.findOne({
+          where: {
+            [Op.or]: [
+              { father_email: email.trim() },
+              { mother_email: email.trim() }
+            ]
+          },
+          order: [["id", "ASC"]],
+        });
+      } else {
+        user = await Parents.findOne({
+          where: {
+            [Op.or]: [
+              { father_phone: phonenumber.trim() },
+              { mother_phone: phonenumber.trim() }
+            ]
+          },
+          order: [["id", "ASC"]],
+        });
+      }
 
       if (user) {
         userType = "parent";
@@ -280,12 +295,27 @@ exports.resendOtp = async (req, res) => {
     if (user) {
       userType = await resolveStaffRole(user.role);
     } else {
-      user = await Parents.findOne({
-        where: email
-          ? { email: email.trim() }
-          : { phone: phonenumber.trim() },
-        order: [["id", "ASC"]],
-      });
+      if (email) {
+        user = await Parents.findOne({
+          where: {
+            [Op.or]: [
+              { father_email: email.trim() },
+              { mother_email: email.trim() }
+            ]
+          },
+          order: [["id", "ASC"]],
+        });
+      } else {
+        user = await Parents.findOne({
+          where: {
+            [Op.or]: [
+              { father_phone: phonenumber.trim() },
+              { mother_phone: phonenumber.trim() }
+            ]
+          },
+          order: [["id", "ASC"]],
+        });
+      }
 
       if (user) {
         userType = "parent";
@@ -421,12 +451,27 @@ exports.verifyOtp = async (req, res) => {
       if (user) {
         userType = await resolveStaffRole(user.role);
       } else {
-        user = await Parents.findOne({
-          where: email
-            ? { email: email.trim() }
-            : { phone: phonenumber.trim() },
-          order: [["id", "ASC"]],
-        });
+        if (email) {
+          user = await Parents.findOne({
+            where: {
+              [Op.or]: [
+                { father_email: email.trim() },
+                { mother_email: email.trim() }
+              ]
+            },
+            order: [["id", "ASC"]],
+          });
+        } else {
+          user = await Parents.findOne({
+            where: {
+              [Op.or]: [
+                { father_phone: phonenumber.trim() },
+                { mother_phone: phonenumber.trim() }
+              ]
+            },
+            order: [["id", "ASC"]],
+          });
+        }
 
         if (user) userType = "parent";
       }
@@ -446,7 +491,7 @@ exports.verifyOtp = async (req, res) => {
         userType,
         hasOtp: !!user.otp,
         hasExpiry: !!user.otp_expiry,
-        phone: user.phone,
+        phone: user.phone || user.father_phone || user.mother_phone,
       });
       return res.status(400).json({
         status: false,
@@ -566,9 +611,14 @@ exports.verifyOtp = async (req, res) => {
         }));
         parent = {
           id: user.id,
-          parent_name: user.parent_name,
-          email: user.email,
-          phone: user.phone,
+          father_name: user.father_name,
+          mother_name: user.mother_name,
+          father_email: user.father_email,
+          mother_email: user.mother_email,
+          father_phone: user.father_phone,
+          mother_phone: user.mother_phone,
+          father_image: user.father_image,
+          mother_image: user.mother_image,
           school_id: user.school_id,
         };
       }
@@ -579,9 +629,9 @@ exports.verifyOtp = async (req, res) => {
         token,
         userType,
         userId: user.id,
-        email: user.email,
-        name: user.name,
-        image: user.image,
+        email: user.email || user.father_email || user.mother_email,
+        name: user.name || user.father_name || user.mother_name,
+        image: user.image || user.father_image || user.mother_image,
         role: role ? { id: role.id, name: role.name } : null,
         permissions,
         academicYear: academicYear

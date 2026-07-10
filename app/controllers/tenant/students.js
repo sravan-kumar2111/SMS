@@ -514,14 +514,47 @@ exports.getStudentById = async (req, res) => {
       ],
       attributes: [
         "id",
-        "parent_name",
-        "relation",
-        "phone",
-        "email",
-        "occupation",
+        "father_name",
+        "mother_name",
+        "father_phone",
+        "mother_phone",
+        "father_email",
+        "mother_email",
+        "father_occupation",
+        "mother_occupation",
+        "father_image",
+        "mother_image",
+        "address",
       ],
-      raw: true,
     });
+
+    let parentList = parents.map(p => p.get({ plain: true }));
+
+    if (!parentList.length && student.parentId) {
+      const parentById = await Parent.findByPk(student.parentId, {
+        attributes: [
+          "id",
+          "father_name",
+          "mother_name",
+          "father_phone",
+          "mother_phone",
+          "father_email",
+          "mother_email",
+          "father_occupation",
+          "mother_occupation",
+          "father_image",
+          "mother_image",
+          "address",
+        ],
+      });
+      if (parentById) {
+        parentList = [parentById.get({ plain: true })];
+      }
+    }
+
+    const parentData = parentList[0] || {};
+    const phone = parentData.father_phone || parentData.mother_phone || null;
+    const email = parentData.father_email || parentData.mother_email || null;
 
     let classTeacher = null;
     if (student.sectionId) {
@@ -545,9 +578,25 @@ exports.getStudentById = async (req, res) => {
     return res.status(200).json({
       status: true,
       data: {
-        ...student.toJSON(),
-        studentName: `${student.first_name} ${student.last_name}`.trim(),
-        parentDetail: parents,
+        id: student.id,
+        first_name: student.first_name,
+        last_name: student.last_name,
+        roll_number: student.roll_number,
+        admission_number: student.admission_number,
+        gender: student.gender,
+        date_of_birth: student.date_of_birth,
+        phone,
+        email,
+        address: student.address,
+        photo: student.photo,
+        classId: student.class_id,
+        sectionId: student.sectionId,
+        academicYearId: student.academicYearId,
+        studentName: [student.first_name, student.last_name].filter(Boolean).join(" "),
+        classDetail: student.classDetail,
+        sectionDetail: student.sectionDetail,
+        academicYear: student.academicYear,
+        parentDetail: parentList,
         classTeacher,
       },
     });

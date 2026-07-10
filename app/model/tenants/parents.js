@@ -1,50 +1,74 @@
 module.exports = (sequelize, DataTypes) => {
   return sequelize.define("Parent", {
- 
+
     id: {
       type: DataTypes.UUID,
       defaultValue: DataTypes.UUIDV4,
       primaryKey: true
     },
- 
-    parent_name: {
+
+    father_name: {
       type: DataTypes.STRING,
       allowNull: true
     },
- 
-    relation: {
-      type: DataTypes.STRING // Father, Mother, Guardian
-    },
- 
-    occupation: {
-      type: DataTypes.STRING
-    },
- 
-    // 🔹 Contact Info
-    email: {
-      type: DataTypes.STRING,
-      validate: {
-        isEmail: true
-      }
-    },
- 
-    phone: {
+
+    mother_name: {
       type: DataTypes.STRING,
       allowNull: true
     },
- 
+
+    father_occupation: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+
+    mother_occupation: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+
+    father_email: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      validate: { isEmail: true }
+    },
+
+    mother_email: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      validate: { isEmail: true }
+    },
+
+    father_phone: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+
+    mother_phone: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+
     address: {
-      type: DataTypes.TEXT
+      type: DataTypes.TEXT,
+      allowNull: true
     },
- 
-    // 🔹 Multi-tenant support
+
+    father_image: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+
+    mother_image: {
+      type: DataTypes.STRING,
+      allowNull: true
+    },
+
     school_id: {
       type: DataTypes.STRING,
       allowNull: false
     },
- 
-    // 🔹 Status
-    // OTP fields
+
     otp: {
       type: DataTypes.STRING,
       allowNull: true
@@ -58,13 +82,8 @@ module.exports = (sequelize, DataTypes) => {
     status: {
       type: DataTypes.ENUM("inactive", "active"),
       defaultValue: "active"
-    },
-
-    image: {
-      type: DataTypes.STRING,
-      allowNull: true
     }
- 
+
   }, {
     tableName: "parents",
     timestamps: true

@@ -84,4 +84,45 @@ async function execute(sourceAyId, targetAyId, modules, models, transaction) {
   return idMap;
 }
 
-module.exports = { MODULES, VALID_MODULES, validateModules, preview, execute, checkAlreadyCarried };
+async function validateSourceYear(sourceAcademicYearId, targetAcademicYearId, models) {
+  const { AcademicYear } = models;
+  const allYears = await AcademicYear.findAll({
+    order: [["createdAt", "ASC"]],
+    attributes: ["id", "yearName", "createdAt"],
+  });
+
+  const targetIdx = allYears.findIndex((y) => y.id === targetAcademicYearId);
+  if (targetIdx === -1) {
+    throw new Error("Target academic year not found");
+  }
+
+  if (targetIdx < 1) {
+    throw new Error("No previous academic year exists. Carry forward is not available.");
+  }
+
+  const expectedSourceId = allYears[targetIdx - 1].id;
+  if (sourceAcademicYearId !== expectedSourceId) {
+    throw new Error(
+      `Invalid source academic year. Only the immediately previous academic year (${allYears[targetIdx - 1].yearName}) can be used as the source.`
+    );
+  }
+}
+
+async function validateSourceYearPreview(sourceAcademicYearId, models) {
+  const { AcademicYear } = models;
+  const allYears = await AcademicYear.findAll({
+    order: [["createdAt", "ASC"]],
+    attributes: ["id", "yearName", "createdAt"],
+  });
+
+  const sourceIdx = allYears.findIndex((y) => y.id === sourceAcademicYearId);
+  if (sourceIdx === -1) {
+    throw new Error("Source academic year not found");
+  }
+
+  if (sourceIdx !== allYears.length - 2) {
+    throw new Error("Only the immediately previous academic year can be used as the source for carry forward preview.");
+  }
+}
+
+module.exports = { MODULES, VALID_MODULES, validateModules, preview, execute, checkAlreadyCarried, validateSourceYear, validateSourceYearPreview };

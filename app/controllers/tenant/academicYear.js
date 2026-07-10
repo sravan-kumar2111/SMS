@@ -606,6 +606,8 @@ exports.carryForwardPreview = async (req, res) => {
       return res.status(400).json({ status: false, message: "modules must be a non-empty array" });
     }
 
+    await carryForwardService.validateSourceYearPreview(sourceAcademicYearId, req.tenantModels);
+
     const previewData = await carryForwardService.preview(sourceAcademicYearId, null, modules, req.tenantModels);
     return res.status(200).json({ status: true, data: previewData });
   } catch (err) {
@@ -629,6 +631,8 @@ exports.carryForwardExecute = async (req, res) => {
     if (!targetAy) {
       return res.status(404).json({ status: false, message: "Target academic year not found" });
     }
+
+    await carryForwardService.validateSourceYear(sourceAcademicYearId, targetAcademicYearId, req.tenantModels);
 
     // Refuse to re-run carry forward for a module that already has data in the target
     // year — prevents accidental double-execution creating a second, larger batch of
@@ -686,5 +690,43 @@ exports.getFeesByAcademicYear = async (req, res) => {
   } catch (err) {
     console.error("Get Fees By AcademicYear Error:", err);
     return res.status(500).json({ status: false, message: "Internal Server Error" });
+  }
+};
+
+exports.getCarryForwardStatus = async (req, res) => {
+  try {
+    const { AcademicYear } = req.tenantModels;
+
+    const allYears = await AcademicYear.findAll({
+      order: [["createdAt", "ASC"]],
+      attributes: ["id", "yearName", "createdAt"],
+    });
+
+    const count = allYears.length;
+
+    if (count < 2) {
+      return res.status(200).json({
+        status: true,
+        canCarryForward: false,
+        sourceAcademicYearId: null,
+        completed: false,
+      });
+    }
+
+    const sourceAcademicYearId = allYears[count - 2].id;
+
+    return res.status(200).json({
+      status: true,
+      canCarryForward: true,
+      sourceAcademicYearId,
+      completed: false,
+    });
+  } catch (err) {
+    console.error("Carry Forward Status Error:", err);
+
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
   }
 };
