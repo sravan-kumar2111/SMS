@@ -554,25 +554,26 @@ exports.verifyOtp = async (req, res) => {
       { expiresIn: "1d" }
     );
 
-     // ✅ Find active academic year
-     let academicYear = null;
-     let academicYearId = null;
-     try {
-       const tenantModels = await getTenantModels(organization.id);
-       const { AcademicYear } = tenantModels;
-       if (AcademicYear) {
-         academicYear = await AcademicYear.findOne({
-           where: { isActive: true },
-           attributes: ["id", "yearName", "startDate", "endDate"],
-           order: [["createdAt", "DESC"]],
-         });
-         if (academicYear) {
-           academicYearId = academicYear.id;
-         }
-       }
-     } catch (ayErr) {
-       console.error("Academic year lookup error:", ayErr.message);
-     }
+      // ✅ Find active academic year
+      let academicYear = null;
+      let academicYearId = null;
+      let tenantModels = null;
+      try {
+        tenantModels = await getTenantModels(organization.id);
+        const { AcademicYear } = tenantModels;
+        if (AcademicYear) {
+          academicYear = await AcademicYear.findOne({
+            where: { isActive: true },
+            attributes: ["id", "yearName", "startDate", "endDate"],
+            order: [["createdAt", "DESC"]],
+          });
+          if (academicYear) {
+            academicYearId = academicYear.id;
+          }
+        }
+      } catch (ayErr) {
+        console.error("Academic year lookup error:", ayErr.message);
+      }
 
      // ✅ Set Redis context for loadContext middleware
      try {
@@ -599,15 +600,27 @@ exports.verifyOtp = async (req, res) => {
       let students = [];
 
       if (userType === "parent") {
+        const { AcademicYear, Class, Section } = tenantModels || {};
         const studentRecords = await user.getStudents({
-          attributes: ["id", "first_name", "last_name", "roll_number", "class_id", "sectionId"],
+          attributes: ["id", "first_name", "last_name", "roll_number", "class_id", "sectionId", "academicYearId"],
+          include: [
+            ...(Class ? [{ model: Class, as: "classDetail", attributes: ["class_name"] }] : []),
+            ...(Section ? [{ model: Section, as: "sectionDetail", attributes: ["sectionName"] }] : []),
+            ...(AcademicYear ? [{ model: AcademicYear, as: "academicYear", attributes: ["id", "yearName"] }] : []),
+          ],
         });
         students = studentRecords.map((s) => ({
           id: s.id,
           name: `${s.first_name} ${s.last_name || ""}`.trim(),
           roll_number: s.roll_number,
           class_id: s.class_id,
+          className: s.classDetail?.class_name || null,
           sectionId: s.sectionId,
+          sectionName: s.sectionDetail?.sectionName || null,
+          academicYearId: s.academicYearId,
+          academicYear: s.academicYear
+            ? { id: s.academicYear.id, yearName: s.academicYear.yearName }
+            : null,
         }));
         parent = {
           id: user.id,

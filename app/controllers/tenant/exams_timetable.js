@@ -1,4 +1,5 @@
 const { Op } = require("sequelize");
+const { sendNotification, sendBulkNotifications } = require("../../../services/notification.service");
 
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -72,6 +73,61 @@ exports.addExamsTimetable = async (req, res) => {
       teacher_id,
       schoolWorkingDayId,
     });
+
+    try {
+      const { Student, Subject, Exam, ParentStudent } = req.tenantModels;
+
+      const whereClause = { class_id, sectionId: section_id };
+      if (academicYearId) whereClause.academicYearId = academicYearId;
+
+      const students = await Student.findAll({ where: whereClause, attributes: ["id"] });
+      const subject = await Subject.findByPk(subject_id, { attributes: ["id", "subject_name"] });
+      const subjectName = subject?.subject_name || "General";
+
+      const examName = await Exam.findByPk(examnameid, { attributes: ["id", "exam_name"] });
+      const examLabel = examName?.exam_name || "Exam";
+
+      const notifications = students.map(s => ({
+        receiver_id: s.id,
+        receiver_type: "STUDENT",
+        title: "📝 Exam Scheduled",
+        message: `${examLabel} - ${subjectName} on ${exam_date} from ${start_time} to ${end_time}${room_no ? `. Room: ${room_no}` : ""}`,
+        type: "EXAM",
+        reference_id: newExamsTimetable.id,
+        created_by: teacher_id || null,
+      }));
+
+      const studentIds = students.map(s => s.id);
+      if (studentIds.length) {
+        const parentIdSet = new Set();
+        try {
+          const junctionLinks = await ParentStudent.findAll({ where: { studentId: studentIds }, attributes: ["parentId"] });
+          junctionLinks.forEach(l => parentIdSet.add(l.parentId));
+        } catch (e) { console.error("ParentStudent lookup failed:", e.message); }
+        try {
+          const studentsWithParentId = await Student.findAll({ where: { id: studentIds, parentId: { [Op.ne]: null } }, attributes: ["parentId"] });
+          studentsWithParentId.forEach(s => parentIdSet.add(s.parentId));
+        } catch (e) { console.error("Student.parentId lookup failed:", e.message); }
+        for (const pid of parentIdSet) {
+          notifications.push({
+            receiver_id: pid,
+            receiver_type: "PARENT",
+            title: "📝 Exam Scheduled",
+            message: `${examLabel} - ${subjectName} on ${exam_date} from ${start_time} to ${end_time}${room_no ? `. Room: ${room_no}` : ""}`,
+            type: "EXAM",
+            reference_id: newExamsTimetable.id,
+            created_by: teacher_id || null,
+          });
+        }
+      }
+
+      const notifResult = await sendBulkNotifications(req.tenantModels, notifications);
+      if (notifResult.errors.length) {
+        console.error("Exam notification errors:", JSON.stringify(notifResult.errors));
+      }
+    } catch (notifErr) {
+      console.error("Exam timetable notification failed:", notifErr);
+    }
 
     return res.status(201).json({
       status: true,
@@ -299,7 +355,61 @@ exports.updateExamsTimetable = async (req, res) => {
       });
     }
 
+    const oldTeacherId = examsTimetable.teacher_id;
+    const oldRoomNo = examsTimetable.room_no;
+
     await examsTimetable.update(req.body);
+
+    try {
+      const newTeacherId = examsTimetable.teacher_id;
+      const newRoomNo = examsTimetable.room_no;
+
+      if (newTeacherId && (oldTeacherId !== newTeacherId || (oldRoomNo !== newRoomNo && oldTeacherId === newTeacherId))) {
+        const { Staff, Class, Section, Subject, Exam } = req.tenantModels;
+        const [classData, sectionData, subjectData, examData] = await Promise.all([
+          Class.findByPk(examsTimetable.class_id, { attributes: ["class_name"] }),
+          Section.findByPk(examsTimetable.section_id, { attributes: ["sectionName"] }),
+          Subject.findByPk(examsTimetable.subject_id, { attributes: ["subject_name"] }),
+          Exam.findByPk(examsTimetable.examnameid, { attributes: ["exam_name"] }),
+        ]);
+
+        const examDate = examsTimetable.exam_date;
+        const startTime = examsTimetable.start_time?.slice(0, 5);
+        const endTime = examsTimetable.end_time?.slice(0, 5);
+        const roomNo = newRoomNo || "N/A";
+        const className = classData?.class_name || "N/A";
+        const sectionName = sectionData?.sectionName || "N/A";
+        const subjectName = subjectData?.subject_name || "N/A";
+        const examName = examData?.exam_name || "N/A";
+
+        let title, message;
+
+        if (!oldTeacherId && newTeacherId) {
+          title = "📝 Exam Duty Assigned";
+          message = `You have been assigned as the invigilator for the exam.\nExam: ${examName}\nSubject: ${subjectName}\nClass: ${className} - ${sectionName}\nDate: ${examDate}\nTime: ${startTime} - ${endTime}\nRoom: ${roomNo}`;
+        } else if (oldTeacherId && oldTeacherId !== newTeacherId) {
+          title = "🔄 Exam Duty Updated";
+          message = `Your exam duty has been updated.\nExam: ${examName}\nSubject: ${subjectName}\nClass: ${className} - ${sectionName}\nDate: ${examDate}\nTime: ${startTime} - ${endTime}\nRoom: ${roomNo}`;
+        } else if (oldRoomNo !== newRoomNo) {
+          title = "🏫 Exam Room Updated";
+          message = `The exam room has been changed.\nExam: ${examName}\nSubject: ${subjectName}\nClass: ${className} - ${sectionName}\nDate: ${examDate}\nTime: ${startTime} - ${endTime}\nRoom: ${roomNo}`;
+        }
+
+        if (title) {
+          await sendNotification(req.tenantModels, {
+            receiver_id: newTeacherId,
+            receiver_type: "STAFF",
+            title,
+            message,
+            type: "EXAM_DUTY",
+            reference_id: examsTimetable.id,
+            created_by: req.user?.id || null,
+          });
+        }
+      }
+    } catch (notifErr) {
+      console.error("Teacher notification failed:", notifErr.message);
+    }
 
     return res.status(200).json({
       status: true,

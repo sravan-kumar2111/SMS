@@ -17,9 +17,9 @@ const PayrollModel = require("./payroll");
 const PayslipModel = require("./payslip");
 const ComplaintsModel = require("./complaints");
 const NotificationsModel = require("./notifications");
+const DeviceTokenModel = require("./deviceTokens");
 const ExamsTimetableModel = require("./exams_timetable");
 const SubjectModel = require("./subjects");
-const ResultsModel = require("./results");
 const StudyMaterialsModel = require("./studyMaterials");
 const ConfirmAdmissionsModel = require("./confirmAdmissions");
 const HolidayModel = require("./holiday");
@@ -87,9 +87,9 @@ async function defineModels(sequelize) {
     Payslip: PayslipModel(sequelize, DataTypes),
     Complaint: ComplaintsModel(sequelize, DataTypes),
     Notification: NotificationsModel(sequelize, DataTypes),
+    DeviceToken: DeviceTokenModel(sequelize, DataTypes),
     ExamsTimetable: ExamsTimetableModel(sequelize, DataTypes),
     Subject: SubjectModel(sequelize, DataTypes),
-    Result: ResultsModel(sequelize, DataTypes),
     StudyMaterial: StudyMaterialsModel(sequelize, DataTypes),
     ConfirmAdmission: ConfirmAdmissionsModel(sequelize, DataTypes),
     Holiday: HolidayModel(sequelize, DataTypes),
@@ -120,8 +120,53 @@ async function defineModels(sequelize) {
     ParentStudent: ParentStudentModel(sequelize, DataTypes),
   };
 
+  // Drop old notifications table if it has incompatible schema (before sync)
+  try {
+    const [notifTableExists] = await sequelize.query(
+      `SELECT 1 FROM information_schema.tables WHERE table_name='notifications'`
+    );
+    if (notifTableExists.length) {
+      const [hasReceiverId] = await sequelize.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name='notifications' AND column_name='receiver_id'`
+      );
+      if (!hasReceiverId.length) {
+        await sequelize.query(`DROP TABLE IF EXISTS "notifications" CASCADE;`);
+      }
+    }
+  } catch (preSyncErr) {
+    console.error("Pre-sync notifications check warning:", preSyncErr.message);
+  }
+
   // Create tables first so all ALTER TABLE statements below succeed
   await sequelize.sync();
+
+  // Migrate notifications table - add new columns if missing
+  try {
+    await sequelize.query(
+      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS priority VARCHAR(20) DEFAULT 'MEDIUM';`
+    );
+    await sequelize.query(
+      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reference_type VARCHAR(255);`
+    );
+    await sequelize.query(
+      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS school_id UUID;`
+    );
+    await sequelize.query(
+      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMP;`
+    );
+    // Create indexes for new columns after they are added
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS notifications_priority_idx ON notifications (priority);`
+    );
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS notifications_reference_type_idx ON notifications (reference_type);`
+    );
+    await sequelize.query(
+      `CREATE INDEX IF NOT EXISTS notifications_school_id_idx ON notifications (school_id);`
+    );
+  } catch (notifMigrateErr) {
+    console.error("Notifications migration warning:", notifMigrateErr.message);
+  }
 
   // Migrate missing columns on existing tables AFTER sync
   try {
@@ -524,6 +569,12 @@ async function defineModels(sequelize) {
     await sequelize.query(
       `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "section_id" UUID;`
     );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS is_published BOOLEAN DEFAULT false;`
+    );
+    await sequelize.query(
+      `ALTER TABLE marks ADD COLUMN IF NOT EXISTS published_at TIMESTAMP;`
+    );
   } catch (marksMigrateErr) {
     console.error("Marks migration warning:", marksMigrateErr.message);
   }
@@ -731,20 +782,25 @@ async function defineModels(sequelize) {
         await ParentStudentModel.create({ parentId: s.parentId, studentId: s.id });
       }
     }
-    if (studentsWithParent.length > 0) {
-      console.log(`Migrated ${studentsWithParent.length} Student.parentId → parent_students junction`);
-    }
 
-    // 3. Link same-email parents to the same students (e.g. Father + Mother)
+
+    // 3. Link parents sharing the same father_email or mother_email to the same students
     const ParentModel = models.Parent;
     const linkedParents = await ParentModel.findAll({
-      where: { email: { [Op.ne]: null } },
-      attributes: ['id', 'email', 'school_id'],
+      where: {
+        [Op.or]: [
+          { father_email: { [Op.ne]: null } },
+          { mother_email: { [Op.ne]: null } },
+        ],
+      },
+      attributes: ['id', 'father_email', 'mother_email', 'school_id'],
     });
     const emailGroups = {};
     for (const p of linkedParents) {
-      if (!emailGroups[p.email]) emailGroups[p.email] = [];
-      emailGroups[p.email].push(p);
+      const email = p.father_email || p.mother_email;
+      if (!email) continue;
+      if (!emailGroups[email]) emailGroups[email] = [];
+      emailGroups[email].push(p);
     }
     for (const group of Object.values(emailGroups)) {
       if (group.length < 2) continue;

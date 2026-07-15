@@ -12,6 +12,9 @@ require("dotenv").config();
 const rateLimiter = require("./core/rateLimiter");
 const errorHandler = require("./core/errorHandler");
 
+// Firebase
+const { initializeFirebase } = require("./firebase/firebase");
+
 // DB Bootstrapping
 const { loadMasterDB } = require("./config/dbLoader");
 const seedMasterRBAC = require("./app/seeders/seedMasterRBAC");
@@ -81,6 +84,12 @@ async function bootstrap() {
 
     await loadMasterDB();
     await seedMasterRBAC();
+
+    try {
+      initializeFirebase();
+    } catch (firebaseErr) {
+      console.warn("⚠️ Firebase init failed (push notifications disabled):", firebaseErr.message);
+    }
 
     const PORT = process.env.PORT || 6000;
 

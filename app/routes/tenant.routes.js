@@ -28,9 +28,9 @@ const timetableController = require("../controllers/tenant/timetable");
 const examsTimetableController = require("../controllers/tenant/exams_timetable");
 const complaintController = require("../controllers/tenant/complaints");
 const notificationController = require("../controllers/tenant/notification");
+const deviceTokenController = require("../controllers/tenant/deviceToken");
 const announcementController = require("../controllers/tenant/announcements");
 const subjectController = require("../controllers/tenant/subjects");
-const resultController = require("../controllers/tenant/results");
 const studyMaterialController = require("../controllers/tenant/studyMaterials");
 const confirmAdmissionController = require("../controllers/tenant/confirmAdmissions");
 const holidayController = require("../controllers/tenant/holiday");
@@ -42,6 +42,7 @@ const studentPromotionController = require("../controllers/tenant/studentPromoti
 const sectionController = require("../controllers/tenant/section");
 const examController = require("../controllers/tenant/exams");
 const homeworkSubmissionController = require("../controllers/tenant/homeworkSubmission");
+const carryForwardController = require("../controllers/tenant/carryForward");
 
 // Auth
 router.post("/userlogin", tenantstaffController.loginUser);
@@ -135,6 +136,7 @@ router.put("/homework/:id/publish", auth, loadContext, homeworkController.publis
 router.delete("/deletehomeworkById/:id", auth, loadContext, homeworkController.deleteHomework);
 router.get("/pendinghomeworkbyteacher",auth, loadContext, homeworkController.getPendingHomeworkByTeacher);
 router.get("/homeworkthisweek", auth, loadContext, homeworkController.getThisWeekHomework);
+router.get("/homeworkdownload/:id", auth, loadContext, homeworkController.downloadHomeworkFile);
 
 // Homework Submissions
 router.post("/createhomeworksubmission", auth, loadContext, uploadS3.any(), homeworkSubmissionController.createHomeworkSubmission);
@@ -150,7 +152,8 @@ router.get("/getallmarks", auth, loadContext, markController.getMarks);
 router.get("/getmarkById/:id", auth, loadContext, markController.getMarkById);
 router.post("/createmarks", auth, loadContext, markController.addMark);
 router.put("/updatemarkById/:id", auth, loadContext, markController.updateMark);
-router.post("/marks/bulk", auth, loadContext, markController.addBulkMarks);
+  router.post("/marks/bulk", auth, loadContext, markController.addBulkMarks);
+  router.post("/markspublish", auth, loadContext, markController.publishResults);
 router.delete("/deletemarkById/:id", auth, loadContext, markController.deleteMark);
 router.get("/studentsbysubject", auth, loadContext, markController.getStudentsBySubject);
 router.get("/getmarksbystudentId", auth, loadContext, markController.getMarksByStudentId);
@@ -265,13 +268,19 @@ router.put("/rejectcomplaint/:id", auth, loadContext, complaintController.reject
 router.delete("/deletecomplaintById/:id", auth, loadContext, complaintController.deleteComplaint);
 
 // Notifications
+router.get("/notifications/unread-count", auth, loadContext, notificationController.getUnreadCount);
 router.get("/getallnotifications", auth, loadContext, notificationController.getNotifications);
 router.get("/getnotificationById/:id", auth, loadContext, notificationController.getNotificationById);
-router.post("/createnotifications", auth, loadContext, notificationController.addNotification);
-router.put("/notifications/:id/read", auth, loadContext, notificationController.markAsRead);
-router.put("/notifications/mark-all-read", auth, loadContext, notificationController.markAllAsRead);
-router.post("/notifications/bulk", auth, loadContext, notificationController.sendBulkNotifications);
-router.delete("/deletenotificationById/:id", auth, loadContext, notificationController.deleteNotification);
+router.patch("/notifications/:id/read", auth, loadContext, notificationController.markAsRead);
+router.patch("/notifications/read-all", auth, loadContext, notificationController.markAllAsRead);
+router.delete("/notifications/:id", auth, loadContext, notificationController.deleteNotification);
+router.delete("/notifications", auth, loadContext, notificationController.deleteAllNotifications);
+
+// Device Tokens (FCM)
+router.post("/registerdevicetoken", auth, loadContext, deviceTokenController.registerDeviceToken);
+router.post("/removedevicetoken", auth, loadContext, deviceTokenController.removeDeviceToken);
+router.get("/getdevicetokens", auth, loadContext, deviceTokenController.getDeviceTokensByUser);
+router.delete("/deletedevicetoken/:id", auth, loadContext, deviceTokenController.deleteDeviceToken);
 
 // Announcements
 router.get("/getallannouncements", auth, loadContext, announcementController.getAnnouncements);
@@ -288,18 +297,6 @@ router.get("/getsubjectById/:id", auth, loadContext, subjectController.getSubjec
 router.put("/updatesubjectById/:id", auth, loadContext, subjectController.updateSubject);
 router.delete("/deletesubjectById/:id", auth, loadContext, subjectController.deleteSubject);
 router.get("/getsubjectsBySectionId/:sectionid", auth, loadContext, subjectController.getSubjectsBySectionId);
-
-// Results
-router.post("/createresults", auth, loadContext, resultController.addResult);
-router.get("/getallresults", auth, loadContext, resultController.getResults);
-router.get("/getresultById/:id", auth, loadContext, resultController.getResultById);
-router.put("/updateresultById/:id", auth, loadContext, resultController.updateResult);
-router.delete("/deleteresultById/:id", auth, loadContext, resultController.deleteResult);
-router.post("/results/bulk", auth, loadContext, resultController.addBulkResults);
-router.get("/passrate", auth, loadContext, resultController.getPassRate);
-router.get("/classavg", auth, loadContext, resultController.getClassAvg);
-router.get("/student-results", auth, loadContext, resultController.getStudentResultsByExamType);
-router.get("/class-student-results", auth, loadContext, resultController.getClassStudentResults);
 
 // Study Materials
 router.post("/createstudymaterial", auth, loadContext, uploadS3.any(), studyMaterialController.addStudyMaterial);
@@ -363,6 +360,7 @@ router.get("/getfeesbyacademicyear/:id", auth, loadContext, academicYearControll
 // Carry Forward
 router.post("/carryforwardpreview", auth, loadContext, academicYearController.carryForwardPreview);
 router.post("/carryforwardexecute", auth, loadContext, academicYearController.carryForwardExecute);
+router.post("/carryforward", auth, loadContext, carryForwardController.carryForward);
 
 // Student Promotions
 router.post("/student-promotions", auth, loadContext, studentPromotionController.promoteStudents);

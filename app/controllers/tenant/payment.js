@@ -424,6 +424,52 @@ exports.createPayment = async (req, res) => {
       notes,
     });
 
+    try {
+      const { sendNotification } = require("../../../services/notification.service");
+      const studentName = `${student.first_name} ${student.last_name || ""}`.trim();
+
+      const balanceMsg = balance_amount > 0
+        ? ` Balance remaining: ₹${balance_amount}.`
+        : " Fee fully paid.";
+
+      await sendNotification(req.tenantModels, {
+        receiver_id: student_id,
+        receiver_type: "STUDENT",
+        title: "💰 Payment Received",
+        message: `${studentName}, ₹${amount_received} received via ${payment_mode}. Receipt: ${receipt_no}.${balanceMsg}`,
+        type: "FEE",
+        reference_id: payment.id,
+        created_by: null,
+      });
+
+      try {
+        const parentIds = new Set();
+        if (req.tenantModels.ParentStudent) {
+          const junctionLinks = await req.tenantModels.ParentStudent.findAll({ where: { studentId: student_id }, attributes: ["parentId"] });
+          junctionLinks.forEach(l => parentIds.add(l.parentId));
+        }
+        if (req.tenantModels.Student) {
+          const studentRec = await req.tenantModels.Student.findByPk(student_id, { attributes: ["parentId"] });
+          if (studentRec?.parentId) parentIds.add(studentRec.parentId);
+        }
+        for (const pid of parentIds) {
+          await sendNotification(req.tenantModels, {
+            receiver_id: pid,
+            receiver_type: "PARENT",
+            title: "💰 Fee Payment Received",
+            message: `₹${amount_received} payment received for ${studentName}'s fee via ${payment_mode}. Receipt: ${receipt_no}.${balanceMsg}`,
+            type: "FEE",
+            reference_id: payment.id,
+            created_by: null,
+          });
+        }
+      } catch (parentNotifErr) {
+        console.error("Parent fee notification failed (non-blocking):", parentNotifErr.message);
+      }
+    } catch (notifErr) {
+      console.error("Payment notification failed (non-blocking):", notifErr.message);
+    }
+
     const academicYear = academicYearId
       ? await AcademicYear.findByPk(academicYearId, {
           attributes: ["yearName"],

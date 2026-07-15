@@ -55,6 +55,14 @@ exports.addStudents = async (req, res) => {
           admission_number: row.admission_number ? String(row.admission_number).trim() : null,
           school_code: row.school_code ? String(row.school_code).trim() : "",
           status: "active",
+          father_name: row.father_name ? String(row.father_name).trim() : null,
+          mother_name: row.mother_name ? String(row.mother_name).trim() : null,
+          father_email: row.father_email ? String(row.father_email).trim() : null,
+          mother_email: row.mother_email ? String(row.mother_email).trim() : null,
+          father_phone: row.father_phone ? String(row.father_phone).trim() : null,
+          mother_phone: row.mother_phone ? String(row.mother_phone).trim() : null,
+          father_occupation: row.father_occupation ? String(row.father_occupation).trim() : null,
+          mother_occupation: row.mother_occupation ? String(row.mother_occupation).trim() : null,
         }));
 
       studentList.push(...excelStudents);
@@ -79,6 +87,14 @@ exports.addStudents = async (req, res) => {
           admission_number: s.admission_number?.trim() || null,
           school_code: s.school_code?.trim() || "",
           status: "active",
+          father_name: s.father_name?.trim() || null,
+          mother_name: s.mother_name?.trim() || null,
+          father_email: s.father_email?.trim() || null,
+          mother_email: s.mother_email?.trim() || null,
+          father_phone: s.father_phone?.trim() || null,
+          mother_phone: s.mother_phone?.trim() || null,
+          father_occupation: s.father_occupation?.trim() || null,
+          mother_occupation: s.mother_occupation?.trim() || null,
         }));
 
       studentList.push(...manualStudents);
@@ -155,6 +171,30 @@ exports.addStudents = async (req, res) => {
       const { Class } = req.tenantModels;
       for (const classId of classIds) {
         await Class.increment("total_strength", { by: classCounts[classId], where: { id: classId } });
+      }
+    }
+
+    const { Parent, ParentStudent } = req.tenantModels;
+    for (let i = 0; i < createdStudents.length; i++) {
+      const s = createdStudents[i];
+      const src = newStudents[i];
+      const parent = await findOrCreateParent(Parent, school_id, {
+        father_name: src.father_name,
+        mother_name: src.mother_name,
+        father_email: src.father_email,
+        mother_email: src.mother_email,
+        father_phone: src.father_phone,
+        mother_phone: src.mother_phone,
+        father_occupation: src.father_occupation,
+        mother_occupation: src.mother_occupation,
+        parent_address: src.address,
+      });
+      if (parent) {
+        await s.update({ parentId: parent.id });
+        await ParentStudent.findOrCreate({
+          where: { parentId: parent.id, studentId: s.id },
+          defaults: { parentId: parent.id, studentId: s.id },
+        });
       }
     }
 
@@ -247,6 +287,67 @@ exports.addStudents = async (req, res) => {
 //     });
 //   }
 // };
+const findOrCreateParent = async (Parent, school_id, parentData) => {
+  const {
+    father_name, mother_name, father_email, mother_email,
+    father_phone, mother_phone, father_occupation, mother_occupation,
+    parent_address,
+  } = parentData;
+
+  if (!father_name && !mother_name && !father_email && !mother_email && !father_phone && !mother_phone) {
+    return null;
+  }
+
+  let parent = null;
+  if (father_email || mother_email) {
+    parent = await Parent.findOne({
+      where: {
+        school_id,
+        [Op.or]: [
+          ...(father_email ? [{ father_email }] : []),
+          ...(mother_email ? [{ mother_email }] : []),
+        ],
+      },
+    });
+  }
+  if (!parent && (father_phone || mother_phone)) {
+    parent = await Parent.findOne({
+      where: {
+        school_id,
+        [Op.or]: [
+          ...(father_phone ? [{ father_phone }] : []),
+          ...(mother_phone ? [{ mother_phone }] : []),
+        ],
+      },
+    });
+  }
+
+  if (parent) {
+    const upd = {};
+    if (father_name && !parent.father_name) upd.father_name = father_name;
+    if (mother_name && !parent.mother_name) upd.mother_name = mother_name;
+    if (father_occupation && !parent.father_occupation) upd.father_occupation = father_occupation;
+    if (mother_occupation && !parent.mother_occupation) upd.mother_occupation = mother_occupation;
+    if (parent_address && !parent.address) upd.address = parent_address;
+    if (Object.keys(upd).length) await parent.update(upd);
+    return parent;
+  }
+
+  return Parent.create({
+    school_id,
+    father_name: father_name || null,
+    mother_name: mother_name || null,
+    father_email: father_email || null,
+    mother_email: mother_email || null,
+    father_phone: father_phone || null,
+    mother_phone: mother_phone || null,
+    father_occupation: father_occupation || null,
+    mother_occupation: mother_occupation || null,
+    address: parent_address || null,
+    status: "active",
+  });
+};
+
 exports.addStudent = async (req, res) => {
   try {
     if (!req.body || typeof req.body !== "object") {
@@ -268,6 +369,8 @@ exports.addStudent = async (req, res) => {
       admission_date,
       school_code,
       academicYearId,
+      father_name, mother_name, father_email, mother_email,
+      father_phone, mother_phone, father_occupation, mother_occupation,
     } = req.body;
 
     // Extract uploaded image from S3
@@ -358,6 +461,20 @@ exports.addStudent = async (req, res) => {
       status: "active",
     });
 
+    const { Parent, ParentStudent } = req.tenantModels;
+    const parent = await findOrCreateParent(Parent, school_id, {
+      father_name, mother_name, father_email, mother_email,
+      father_phone, mother_phone, father_occupation, mother_occupation,
+      parent_address: address,
+    });
+    if (parent) {
+      await newStudent.update({ parentId: parent.id });
+      await ParentStudent.findOrCreate({
+        where: { parentId: parent.id, studentId: newStudent.id },
+        defaults: { parentId: parent.id, studentId: newStudent.id },
+      });
+    }
+
     if (trimVal(class_id)) {
       const { Class } = req.tenantModels;
       await Class.increment("total_strength", { by: 1, where: { id: trimVal(class_id) } });
@@ -397,7 +514,7 @@ exports.getStudents = async (req, res) => {
     const { class_id, sectionId, status, gender, academicYearId } = req.query;
     const school_id = req.user.school_id;
 
-    const { Student } = req.tenantModels;
+    const { Student, Parent } = req.tenantModels;
 
     const where = { school_id };
     if (class_id) where.class_id = trimVal(class_id);
@@ -426,6 +543,12 @@ exports.getStudents = async (req, res) => {
         {
           association: "academicYear",
           attributes: ["id", "yearName"],
+        },
+        {
+          model: Parent,
+          as: "parents",
+          attributes: ["id", "father_name", "mother_name", "father_email", "mother_email", "father_phone", "mother_phone"],
+          through: { attributes: [] },
         },
       ],
       order: [["createdAt", "DESC"]],
@@ -678,6 +801,23 @@ exports.updateStudent = async (req, res) => {
         await Class.decrement("total_strength", { by: 1, where: { id: oldClassId } });
       }
       await Class.increment("total_strength", { by: 1, where: { id: newClassId } });
+    }
+
+    const { father_name, mother_name, father_email, mother_email, father_phone, mother_phone, father_occupation, mother_occupation } = req.body;
+    if (father_name || mother_name || father_email || mother_email || father_phone || mother_phone) {
+      const { Parent, ParentStudent } = req.tenantModels;
+      const parent = await findOrCreateParent(Parent, school_id, {
+        father_name, mother_name, father_email, mother_email,
+        father_phone, mother_phone, father_occupation, mother_occupation,
+        parent_address: req.body.address || student.address,
+      });
+      if (parent) {
+        await student.update({ parentId: parent.id });
+        await ParentStudent.findOrCreate({
+          where: { parentId: parent.id, studentId: student.id },
+          defaults: { parentId: parent.id, studentId: student.id },
+        });
+      }
     }
 
     return res.status(200).json({

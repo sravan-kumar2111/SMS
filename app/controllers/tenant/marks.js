@@ -1,5 +1,93 @@
 const { Op } = require("sequelize");
+const { sendNotification } = require("../../../services/notification.service");
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Send result published notifications to student and linked parent(s).
+ * Non-blocking: failures are logged but never thrown.
+ */
+async function sendResultNotifications(tenantModels, { studentId, studentName, examName, examId, academicYearId, marks }) {
+  if (!studentId || !uuidRegex.test(String(studentId))) {
+    console.error("sendResultNotifications: SKIPPING — invalid studentId:", studentId);
+    return { student_sent: false, parent_sent: false };
+  }
+
+  try {
+    const { Student, ParentStudent } = tenantModels;
+
+    const student = await Student.findByPk(studentId, {
+      attributes: ["id", "first_name", "last_name", "parentId"],
+    });
+    if (!student) return;
+
+    const name = studentName || `${student.first_name || ""} ${student.last_name || ""}`.trim() || "Student";
+
+    const fcmData = {
+      type: "EXAM_RESULT_PUBLISHED",
+      student_id: String(studentId),
+      exam_id: String(examId || ""),
+      academic_year_id: String(academicYearId || ""),
+      reference_id: String(marks?.[0]?.id || ""),
+      click_action: "RESULT_DETAILS",
+    };
+
+    // Send to student (only if valid UUID)
+    if (uuidRegex.test(studentId)) {
+      try {
+        await sendNotification(tenantModels, {
+          receiver_id: studentId,
+          receiver_type: "STUDENT",
+          title: "📊 Exam Results Published",
+          message: `Your ${examName || "exam"} results have been published. Check your report card.`,
+          type: "EXAM_RESULT_PUBLISHED",
+          priority: "HIGH",
+          reference_type: "MARK",
+          reference_id: marks?.[0]?.id || null,
+          created_by: null,
+          data: fcmData,
+        });
+      } catch (e) {
+        console.error("publishResults student notification failed (non-blocking):", e.message);
+      }
+    } else {
+      console.error("publishResults: skipping student notification — invalid UUID:", studentId);
+    }
+
+  // Collect parent IDs
+  const parentIds = new Set();
+  if (student.parentId && uuidRegex.test(student.parentId)) parentIds.add(student.parentId);
+  if (ParentStudent) {
+    try {
+      const links = await ParentStudent.findAll({ where: { studentId }, attributes: ["parentId"] });
+      links.forEach(l => { if (l.parentId && uuidRegex.test(l.parentId)) parentIds.add(l.parentId); });
+    } catch (e) {
+      console.error("publishResults ParentStudent lookup failed (non-blocking):", e.message);
+    }
+  }
+
+  // Send to each parent
+  for (const parentId of parentIds) {
+    try {
+      await sendNotification(tenantModels, {
+        receiver_id: parentId,
+        receiver_type: "PARENT",
+        title: "📊 Student Exam Results Published",
+        message: `${name}'s ${examName || "exam"} results have been published. Check the report card.`,
+        type: "EXAM_RESULT_PUBLISHED",
+        priority: "HIGH",
+        reference_type: "MARK",
+        reference_id: marks?.[0]?.id || null,
+        created_by: null,
+          data: fcmData,
+        });
+      } catch (e) {
+        console.error("publishResults parent notification failed (non-blocking):", e.message);
+      }
+    }
+  } catch (err) {
+    console.error("sendResultNotifications failed (non-blocking):", err.message);
+  }
+}
 
 exports.addMark = async (req, res) => {
   try {
@@ -60,6 +148,7 @@ exports.addMark = async (req, res) => {
       grade,
       remarks,
       is_absent: is_absent || false,
+      is_published: false,
       school_code,
     });
 
@@ -111,7 +200,7 @@ exports.getMarks = async (req, res) => {
     const marksWhere = { exam_id, class_id, section_id, subject_id };
 
     const [marks, totalStudents] = await Promise.all([
-      Mark.findAll({ where: marksWhere, attributes: ["marks_obtained"] }),
+      Mark.findAll({ where: marksWhere, attributes: ["marks_obtained", "is_published"] }),
       Student.count({
         where: { class_id, sectionId: section_id, academicYearId: exam?.academicYearId || null },
       }),
@@ -121,6 +210,17 @@ exports.getMarks = async (req, res) => {
     const totalMarks = marks.reduce((sum, m) => sum + Number(m.marks_obtained), 0);
     const averageMarks = marksEntered > 0 ? Math.round((totalMarks / marksEntered) * 10) / 10 : 0;
     const completionPercentage = totalStudents > 0 ? Math.round((marksEntered / totalStudents) * 1000) / 10 : 0;
+
+    const publishedCount = marks.filter((m) => m.is_published).length;
+
+    let status;
+    if (marksEntered === 0) {
+      status = "NOT_PUBLISHED";
+    } else if (publishedCount === marksEntered) {
+      status = "PUBLISHED";
+    } else {
+      status = "PARTIALLY_PUBLISHED";
+    }
 
     const report = {
       id: `rep_${exam_id?.slice(0, 8) || "001"}`,
@@ -133,7 +233,7 @@ exports.getMarks = async (req, res) => {
       totalStudents,
       averageMarks,
       completionPercentage,
-      status: completionPercentage >= 100 ? "APPROVED" : "PENDING",
+      status,
     };
 
     return res.status(200).json({
@@ -446,6 +546,7 @@ exports.getStudentsBySubject = async (req, res) => {
   }
 };
 
+
 exports.getMarksByStudentId = async (req, res) => {
   try {
     let { student_id, exam_id } = req.query;
@@ -472,8 +573,12 @@ exports.getMarksByStudentId = async (req, res) => {
       AcademicYear,
     } = req.tenantModels;
 
-    // Build where clause
-    const whereClause = { student_id };
+    // Only fetch published results
+    const whereClause = {
+      student_id,
+      is_published: true,
+    };
+
     if (exam_id) {
       whereClause.exam_id = exam_id;
     }
@@ -526,6 +631,13 @@ exports.getMarksByStudentId = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
+    if (marks.length === 0) {
+      return res.status(404).json({
+        status: false,
+        message: "Results have not been published yet.",
+      });
+    }
+
     const data = marks.map((mark) => {
       const m = mark.get({ plain: true });
 
@@ -558,6 +670,8 @@ exports.getMarksByStudentId = async (req, res) => {
         grade: m.grade,
         remarks: m.remarks,
         is_absent: m.is_absent,
+        is_published: m.is_published,
+        published_at: m.published_at,
       };
     });
 
@@ -568,6 +682,259 @@ exports.getMarksByStudentId = async (req, res) => {
     });
   } catch (err) {
     console.error("Get Marks By Student ID Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+/**
+ * Publish exam results across four modes:
+ *   STUDENT          – single student
+ *   CLASS_SECTION    – all students in a class + section
+ *   CLASS            – all sections of a class
+ *   ENTIRE_EXAM      – every student with marks in the exam
+ */
+exports.publishResults = async (req, res) => {
+  try {
+    const { student_id, exam_id, academicYearId, class_id, section_id } = req.body;
+
+    // ── Validate required fields ──────────────────────────────────
+    if (!exam_id) {
+      return res.status(400).json({ status: false, message: "exam_id is required" });
+    }
+    if (!academicYearId) {
+      return res.status(400).json({ status: false, message: "academicYearId is required" });
+    }
+
+    // ── Validate UUID formats ─────────────────────────────────────
+    if (!uuidRegex.test(exam_id)) {
+      return res.status(400).json({ status: false, message: "Invalid exam_id format" });
+    }
+    if (!uuidRegex.test(academicYearId)) {
+      return res.status(400).json({ status: false, message: "Invalid academicYearId format" });
+    }
+    if (student_id && !uuidRegex.test(student_id)) {
+      return res.status(400).json({ status: false, message: "Invalid student_id format" });
+    }
+    if (class_id && !uuidRegex.test(class_id)) {
+      return res.status(400).json({ status: false, message: "Invalid class_id format" });
+    }
+    if (section_id && !uuidRegex.test(section_id)) {
+      return res.status(400).json({ status: false, message: "Invalid section_id format" });
+    }
+
+    const { Student, Mark, Exam, AcademicYear } = req.tenantModels;
+
+    // ── Detect publish type ───────────────────────────────────────
+    let publish_type;
+    if (student_id) {
+      publish_type = "STUDENT";
+    } else if (class_id && section_id) {
+      publish_type = "CLASS_SECTION";
+    } else if (class_id) {
+      publish_type = "CLASS";
+    } else {
+      publish_type = "ENTIRE_EXAM";
+    }
+
+    // ── Fetch exam & academic year ────────────────────────────────
+    const [exam, academicYear] = await Promise.all([
+      Exam.findByPk(exam_id, { attributes: ["id", "exam_name"] }),
+      AcademicYear.findByPk(academicYearId, { attributes: ["id", "yearName"] }),
+    ]);
+
+    if (!exam) {
+      return res.status(404).json({ status: false, message: "Exam not found" });
+    }
+
+    // ── Fetch students & marks ────────────────────────────────────
+    let students;
+    let allMarks;
+
+    if (publish_type === "ENTIRE_EXAM") {
+      // Find every mark for this exam first, then resolve students
+      allMarks = await Mark.findAll({
+        where: { exam_id, academicYearId },
+        attributes: ["id", "student_id", "is_published"],
+        raw: true,
+      });
+
+      const studentIdsWithMarks = [...new Set(allMarks.map((m) => m.student_id))];
+
+      if (studentIdsWithMarks.length === 0) {
+        return res.status(404).json({ status: false, message: "No marks found for this exam." });
+      }
+
+      students = await Student.findAll({
+        where: { id: { [Op.in]: studentIdsWithMarks } },
+        attributes: ["id", "first_name", "last_name", "class_id", "sectionId"],
+        raw: true,
+      });
+    } else {
+      const studentWhere = {};
+      if (student_id) {
+        studentWhere.id = student_id;
+      } else {
+        studentWhere.academicYearId = academicYearId;
+        if (class_id) studentWhere.class_id = class_id;
+        if (section_id) studentWhere.sectionId = section_id;
+      }
+
+      students = await Student.findAll({
+        where: studentWhere,
+        attributes: ["id", "first_name", "last_name", "class_id", "sectionId"],
+        raw: true,
+      });
+
+      if (students.length === 0) {
+        return res.status(404).json({
+          status: false,
+          message: student_id ? "Student not found" : "No students found matching the given filters.",
+        });
+      }
+
+      const studentIds = students.map((s) => s.id);
+
+      allMarks = await Mark.findAll({
+        where: {
+          student_id: { [Op.in]: studentIds },
+          exam_id,
+          academicYearId,
+        },
+        attributes: ["id", "student_id", "is_published"],
+        raw: true,
+      });
+    }
+
+    // ── Group marks by student_id ─────────────────────────────────
+    const marksByStudent = {};
+    for (const mark of allMarks) {
+      if (!marksByStudent[mark.student_id]) {
+        marksByStudent[mark.student_id] = [];
+      }
+      marksByStudent[mark.student_id].push(mark);
+    }
+
+    // ── Process each student ──────────────────────────────────────
+    const publishedAt = new Date();
+    const markIdsToUpdate = [];
+    const publishedStudentsList = [];
+    const studentIdsToNotify = [];
+
+    let publishedStudents = 0;
+    let skippedStudents = 0;
+
+    for (const student of students) {
+      const studentMarks = marksByStudent[student.id];
+
+      if (!studentMarks || studentMarks.length === 0) {
+        skippedStudents++;
+        continue;
+      }
+
+      if (studentMarks.every((m) => m.is_published)) {
+        skippedStudents++;
+        continue;
+      }
+
+      const unpublishedIds = studentMarks
+        .filter((m) => !m.is_published)
+        .map((m) => m.id);
+
+      markIdsToUpdate.push(...unpublishedIds);
+      publishedStudents++;
+      studentIdsToNotify.push(student.id);
+
+      publishedStudentsList.push({
+        student_id: student.id,
+        student_name: `${student.first_name || ""} ${student.last_name || ""}`.trim(),
+        class_id: student.class_id,
+        section_id: student.sectionId,
+        total_subjects: studentMarks.length,
+        published: true,
+        published_at: publishedAt,
+        student_notification_sent: false,
+        parent_notification_sent: false,
+      });
+    }
+
+    // ── Bulk update marks ─────────────────────────────────────────
+    let totalMarksPublished = 0;
+    if (markIdsToUpdate.length > 0) {
+      const [updatedCount] = await Mark.update(
+        { is_published: true, published_at: publishedAt },
+        { where: { id: { [Op.in]: markIdsToUpdate } } }
+      );
+      totalMarksPublished = updatedCount;
+    }
+
+    // ── Send notifications (non-blocking per student) ─────────────
+    let studentNotificationsSent = 0;
+    let parentNotificationsSent = 0;
+
+    for (const studentId of studentIdsToNotify) {
+      try {
+        const entry = publishedStudentsList.find((s) => s.student_id === studentId);
+
+        await sendResultNotifications(req.tenantModels, {
+          studentId,
+          studentName: entry?.student_name,
+          examName: exam.exam_name,
+          examId: exam_id,
+          academicYearId,
+          marks: marksByStudent[studentId].map((m) => ({
+            ...m,
+            is_published: true,
+            published_at: publishedAt,
+          })),
+        });
+
+        studentNotificationsSent++;
+        parentNotificationsSent++;
+
+        if (entry) {
+          entry.student_notification_sent = true;
+          entry.parent_notification_sent = true;
+        }
+      } catch (e) {
+        console.error("publishResults notification failed for student", studentId, ":", e.message);
+      }
+    }
+
+    // ── Build filters for response ────────────────────────────────
+    const filters = {};
+    if (student_id) filters.student_id = student_id;
+    if (class_id) filters.class_id = class_id;
+    if (section_id) filters.section_id = section_id;
+
+    // ── Response ──────────────────────────────────────────────────
+    return res.status(200).json({
+      status: true,
+      message: "Results published successfully.",
+      data: {
+        publish_type,
+        exam: { id: exam.id, exam_name: exam.exam_name },
+        academic_year: academicYear
+          ? { id: academicYear.id, yearName: academicYear.yearName }
+          : null,
+        ...(Object.keys(filters).length > 0 && { filters }),
+        summary: {
+          total_students: students.length,
+          students_published: publishedStudents,
+          students_skipped: skippedStudents,
+          total_marks_published: totalMarksPublished,
+        },
+        notifications: {
+          student_notifications_sent: studentNotificationsSent,
+          parent_notifications_sent: parentNotificationsSent,
+        },
+        published_at: publishedAt,
+        students: publishedStudentsList,
+      },
+    });
+  } catch (err) {
+    console.error("Publish Results Error:", err);
     return res.status(500).json({
       status: false,
       message: "Internal Server Error",

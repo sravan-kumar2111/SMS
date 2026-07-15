@@ -1,6 +1,11 @@
 const { Op } = require("sequelize");
+const { Roles } = require("../../model");
+const LeaveNotificationService = require("../../../services/leaveNotification.service");
 
 exports.addLeave = async (req, res) => {
+  const { Leave, Staff } = req.tenantModels;
+  const transaction = await req.tenantModels.Leave.sequelize.transaction();
+  
   try {
     const {
       staff_id,
@@ -13,6 +18,7 @@ exports.addLeave = async (req, res) => {
     } = req.body;
 
     if (!staff_id || !leave_type || !start_date || !end_date || !reason || !school_code) {
+      await transaction.rollback();
       return res.status(400).json({ status: false, message: "All required fields must be provided" });
     }
 
@@ -20,6 +26,7 @@ exports.addLeave = async (req, res) => {
     const end = new Date(end_date);
 
     if (end < start) {
+      await transaction.rollback();
       return res.status(400).json({
         status: false,
         message: "End date cannot be before start date",
@@ -28,8 +35,6 @@ exports.addLeave = async (req, res) => {
 
     const diffTime = Math.abs(end - start);
     const total_days = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
-
-    const { Leave } = req.tenantModels;
 
     // Check overlapping leaves
     const existingLeave = await Leave.findOne({
@@ -57,9 +62,11 @@ exports.addLeave = async (req, res) => {
           },
         ],
       },
+      transaction,
     });
 
     if (existingLeave) {
+      await transaction.rollback();
       return res.status(400).json({
         status: false,
         message:
@@ -67,6 +74,7 @@ exports.addLeave = async (req, res) => {
       });
     }
 
+    // Create leave record
     const newLeave = await Leave.create({
       staff_id,
       leave_type,
@@ -77,14 +85,40 @@ exports.addLeave = async (req, res) => {
       school_code,
       academicYearId,
       status: "pending",
+    }, { transaction });
+
+    // Fetch staff details for notification
+    const staff = await Staff.findByPk(staff_id, {
+      attributes: ["id", "name", "role", "email", "phone", "school_id", "school_code"],
+      transaction,
     });
+
+    // Commit transaction before sending notifications
+    await transaction.commit();
+
+    // Send notifications to approvers (non-blocking)
+    let notificationResult = { notifications_sent: 0, errors: [] };
+    try {
+      notificationResult = await LeaveNotificationService.notifyLeaveCreated(req.tenantModels, {
+        staff,
+        leave: newLeave,
+        school_code: staff.school_code,
+        academicYearId: req.context.academicYearId || academicYearId,
+        Roles,
+      });
+    } catch (notifErr) {
+      console.error("Leave notification error:", notifErr.message);
+      // Don't fail the request if notification fails
+    }
 
     return res.status(201).json({
       status: true,
       message: "Leave request submitted successfully",
       data: newLeave,
+      notifications_sent: notificationResult.notifications_sent,
     });
   } catch (err) {
+    await transaction.rollback();
     console.error("Add Leave Error:", err);
     return res.status(500).json({
       status: false,
@@ -258,41 +292,84 @@ exports.updateLeave = async (req, res) => {
 };
 
 exports.approveLeave = async (req, res) => {
+  const { Leave, Staff } = req.tenantModels;
+  const transaction = await req.tenantModels.Leave.sequelize.transaction();
+  
   try {
     const { id } = req.params;
     const { approved_by, remarks } = req.body;
 
     if (!id || !approved_by) {
+      await transaction.rollback();
       return res.status(400).json({
         status: false,
         message: "Leave ID and approver ID are required",
       });
     }
 
-    const { Leave } = req.tenantModels;
-
-    const leave = await Leave.findByPk(id);
+    const leave = await Leave.findByPk(id, { transaction });
 
     if (!leave) {
+      await transaction.rollback();
       return res.status(404).json({
         status: false,
         message: "Leave not found",
       });
     }
 
+    // Check if leave is already processed
+    if (leave.status !== "pending") {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: false,
+        message: `Leave is already ${leave.status}`,
+      });
+    }
+
+    // Update leave status
     await leave.update({
       status: "approved",
       approved_by,
       approved_at: new Date(),
       remarks: remarks || leave.remarks,
+    }, { transaction });
+
+    // Fetch staff details for notification
+    const staff = await Staff.findByPk(leave.staff_id, {
+      attributes: ["id", "name", "role", "email", "phone", "school_id", "school_code"],
+      transaction,
     });
+
+    // Fetch approver details
+    const approver = await Staff.findByPk(approved_by, {
+      attributes: ["id", "name", "role"],
+      transaction,
+    });
+
+    // Commit transaction before sending notifications
+    await transaction.commit();
+
+    // Send notification to applicant (non-blocking)
+    let notificationResult = { notification: null, fcm_sent: false };
+    try {
+      notificationResult = await LeaveNotificationService.notifyLeaveApproved(req.tenantModels, {
+        staff,
+        leave,
+        approver,
+      });
+    } catch (notifErr) {
+      console.error("Leave approval notification error:", notifErr.message);
+      // Don't fail the request if notification fails
+    }
 
     return res.status(200).json({
       status: true,
       message: "Leave approved successfully",
       data: leave,
+      notification_sent: notificationResult.fcm_sent,
     });
   } catch (err) {
+    await transaction.rollback();
     console.error("Approve Leave Error:", err);
     return res.status(500).json({
       status: false,
@@ -302,41 +379,86 @@ exports.approveLeave = async (req, res) => {
 };
 
 exports.rejectLeave = async (req, res) => {
+  const { Leave, Staff } = req.tenantModels;
+  const transaction = await req.tenantModels.Leave.sequelize.transaction();
+  
   try {
     const { id } = req.params;
     const { approved_by, remarks } = req.body;
 
     if (!id || !approved_by) {
+      await transaction.rollback();
       return res.status(400).json({
         status: false,
         message: "Leave ID and approver ID are required",
       });
     }
 
-    const { Leave } = req.tenantModels;
-
-    const leave = await Leave.findByPk(id);
+    const leave = await Leave.findByPk(id, { transaction });
 
     if (!leave) {
+      await transaction.rollback();
       return res.status(404).json({
         status: false,
         message: "Leave not found",
       });
     }
 
+    // Check if leave is already processed
+    if (leave.status !== "pending") {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: false,
+        message: `Leave is already ${leave.status}`,
+      });
+    }
+
+    // Update leave status with rejection reason
+    const rejectionReason = remarks || "Leave rejected";
     await leave.update({
       status: "rejected",
       approved_by,
       approved_at: new Date(),
-      remarks: remarks || "Leave rejected",
+      remarks: rejectionReason,
+    }, { transaction });
+
+    // Fetch staff details for notification
+    const staff = await Staff.findByPk(leave.staff_id, {
+      attributes: ["id", "name", "role", "email", "phone", "school_id", "school_code"],
+      transaction,
     });
+
+    // Fetch approver details
+    const approver = await Staff.findByPk(approved_by, {
+      attributes: ["id", "name", "role"],
+      transaction,
+    });
+
+    // Commit transaction before sending notifications
+    await transaction.commit();
+
+    // Send notification to applicant with rejection reason (non-blocking)
+    let notificationResult = { notification: null, fcm_sent: false };
+    try {
+      notificationResult = await LeaveNotificationService.notifyLeaveRejected(req.tenantModels, {
+        staff,
+        leave,
+        approver,
+        reason: rejectionReason,
+      });
+    } catch (notifErr) {
+      console.error("Leave rejection notification error:", notifErr.message);
+      // Don't fail the request if notification fails
+    }
 
     return res.status(200).json({
       status: true,
       message: "Leave rejected",
       data: leave,
+      notification_sent: notificationResult.fcm_sent,
     });
   } catch (err) {
+    await transaction.rollback();
     console.error("Reject Leave Error:", err);
     return res.status(500).json({
       status: false,
@@ -345,61 +467,6 @@ exports.rejectLeave = async (req, res) => {
   }
 };
 
-// exports.getLeaveBalance = async (req, res) => {
-//   try {
-//     const { staff_id, academic_year } = req.query;
-
-//     if (!staff_id) {
-//       return res.status(400).json({ status: false, message: "staff_id is required" });
-//     }
-
-//     const year = academic_year || new Date().getFullYear().toString();
-
-//     const { Leave } = req.tenantModels;
-
-//     const where = {
-//       staff_id,
-//       status: "approved",
-//       leave_type: Object.keys(LEAVE_ALLOCATION),
-//     };
-//     if (academic_year) where.academic_year = academic_year;
-
-//     const usedLeaves = await Leave.findAll({ where });
-
-//     const usedMap = {};
-//     usedLeaves.forEach((l) => {
-//       usedMap[l.leave_type] = (usedMap[l.leave_type] || 0) + l.total_days;
-//     });
-
-//     const leaveTypes = ["casual", "sick", "personal", "emergency"];
-
-//     const balanceList = leaveTypes.map((type) => {
-//       const allocated = LEAVE_ALLOCATION[type];
-//       const used = usedMap[type] || 0;
-//       return {
-//         leave_type: type,
-//         allocated,
-//         used,
-//         balance: allocated - used,
-//       };
-//     });
-
-//     const usedList = Object.entries(usedMap).map(([leave_type, days]) => ({
-//       leave_type,
-//       total_days: days,
-//     }));
-
-//     return res.json({
-//       status: true,
-//       academic_year: year,
-//       balance_list: balanceList,
-//       used_list: usedList,
-//     });
-//   } catch (error) {
-//     console.error("Leave balance error:", error);
-//     return res.status(500).json({ status: false, message: "Error fetching leave balance", error: error.message });
-//   }
-// };
 exports.getLeaveBalance = async (req, res) => {
   try {
     const { staff_id, academic_year } = req.query;
@@ -501,6 +568,7 @@ exports.getLeaveBalance = async (req, res) => {
     });
   }
 };
+
 exports.deleteLeave = async (req, res) => {
   try {
     const { id } = req.params;
@@ -520,6 +588,14 @@ exports.deleteLeave = async (req, res) => {
       return res.status(404).json({
         status: false,
         message: "Leave not found",
+      });
+    }
+
+    // Only allow deletion of pending leaves
+    if (leave.status !== "pending") {
+      return res.status(400).json({
+        status: false,
+        message: "Only pending leaves can be deleted",
       });
     }
 

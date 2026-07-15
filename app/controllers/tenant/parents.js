@@ -11,10 +11,17 @@ const linkStudents = async (ParentStudent, parentId, studentIds, school_id) => {
   });
   const entries = students.map(s => ({ parentId, studentId: s.id }));
   await ParentStudent.bulkCreate(entries, { ignoreDuplicates: true });
+  await StudentModel.update({ parentId }, { where: { id: { [Op.in]: studentIds }, school_id } });
 };
 
 const unlinkStudents = async (ParentStudent, parentId) => {
+  const linked = await ParentStudent.findAll({ where: { parentId }, attributes: ["studentId"] });
+  const studentIds = linked.map(l => l.studentId);
   await ParentStudent.destroy({ where: { parentId } });
+  if (studentIds.length) {
+    const StudentModel = ParentStudent.sequelize.model("Student");
+    await StudentModel.update({ parentId: null }, { where: { id: { [Op.in]: studentIds }, parentId } });
+  }
 };
 
 exports.addParents = async (req, res) => {
@@ -376,6 +383,10 @@ exports.updateParent = async (req, res) => {
   try {
     const { id } = req.params;
     const school_id = req.user.school_id;
+
+    if (!req.body || typeof req.body !== "object") {
+      return res.status(400).json({ status: false, message: "Request body is required" });
+    }
 
     const { Parent, ParentStudent } = req.tenantModels;
 

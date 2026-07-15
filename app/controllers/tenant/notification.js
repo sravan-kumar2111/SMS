@@ -1,146 +1,138 @@
 const { Op } = require("sequelize");
 
-exports.addNotification = async (req, res) => {
-  try {
-    const {
-      recipient_id,
-      recipient_type,
-      title,
-      message,
-      type,
-      school_code,
-    } = req.body;
+const RECEIVER_TYPE_MAP = { student: "STUDENT", parent: "PARENT" };
+const mapReceiverType = (type) => RECEIVER_TYPE_MAP[type?.toLowerCase()] || "STAFF";
 
-    if (!recipient_id || !recipient_type || !title || !message || !school_code) {
-      return res.status(400).json({ status: false, message: "All required fields must be provided" });
-    }
-
-    const validTypes = ["student", "staff", "parent"];
-    if (!validTypes.includes(recipient_type)) {
-      return res.status(400).json({
-        status: false,
-        message: "Invalid recipient type. Must be one of: student, staff, parent",
-      });
-    }
-
-    const { Notification } = req.tenantModels;
-
-    const newNotification = await Notification.create({
-      recipient_id,
-      recipient_type,
-      title,
-      message,
-      type: type || "info",
-      school_code,
-      is_read: false,
-    });
-
-    return res.status(201).json({
-      status: true,
-      message: "Notification sent successfully",
-      data: newNotification,
-    });
-  } catch (err) {
-    console.error("Add Notification Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
-  }
-};
-
+// GET /notifications - List notifications with pagination, search, filter, sort
 exports.getNotifications = async (req, res) => {
   try {
-    const { recipient_id, recipient_type, type, is_read, school_code } = req.query;
+    const {
+      page = 1,
+      limit = 20,
+      search,
+      type,
+      is_read,
+      receiver_id,
+      receiver_type,
+    } = req.query;
 
     const { Notification } = req.tenantModels;
 
-    const where = {};
-    if (recipient_id) where.recipient_id = recipient_id;
-    if (recipient_type) where.recipient_type = recipient_type;
+    const receiverFilter = {};
+    const userId = receiver_id || req.user?.id;
+    const userType = receiver_type ? receiver_type.toUpperCase() : (req.user?.type ? mapReceiverType(req.user.type) : null);
+
+    if (userId) receiverFilter.receiver_id = userId;
+    if (userType) receiverFilter.receiver_type = userType;
+
+    const where = { ...receiverFilter };
     if (type) where.type = type;
     if (is_read !== undefined) where.is_read = is_read === "true";
 
-    const notifications = await Notification.findAll({
+    if (search) {
+      const searchFilter = [
+        { title: { [Op.iLike]: `%${search}%` } },
+        { message: { [Op.iLike]: `%${search}%` } },
+      ];
+      if (where[Op.or]) {
+        where[Op.and] = [{ [Op.or]: where[Op.or] }, { [Op.or]: searchFilter }];
+        delete where[Op.or];
+      } else {
+        where[Op.or] = searchFilter;
+      }
+    }
+
+    const offset = (Number(page) - 1) * Number(limit);
+
+    const { count, rows } = await Notification.findAndCountAll({
       where,
       order: [["createdAt", "DESC"]],
+      limit: Number(limit),
+      offset,
     });
 
     return res.status(200).json({
       status: true,
-      count: notifications.length,
-      data: notifications,
+      total: count,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages: Math.ceil(count / Number(limit)),
+      data: rows,
     });
   } catch (err) {
     console.error("Get Notifications Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };
 
+// GET /notifications/unread-count - Unread notification count
+exports.getUnreadCount = async (req, res) => {
+  try {
+    const { receiver_id, receiver_type } = req.query;
+    const { Notification } = req.tenantModels;
+
+    const where = {
+      is_read: false,
+    };
+
+    const userId = receiver_id || req.user?.id;
+    const userType = receiver_type ? receiver_type.toUpperCase() : (req.user?.type ? mapReceiverType(req.user.type) : null);
+
+    if (userId) where.receiver_id = userId;
+    if (userType) where.receiver_type = userType;
+
+    const count = await Notification.count({ where });
+
+    return res.status(200).json({
+      status: true,
+      unread_count: count,
+    });
+  } catch (err) {
+    console.error("Get Unread Count Error:", err);
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
+  }
+};
+
+// GET /notifications/:id - Get notification by ID
 exports.getNotificationById = async (req, res) => {
   try {
     const { id } = req.params;
 
     if (!id) {
-      return res.status(400).json({
-        status: false,
-        message: "Notification ID is required",
-      });
+      return res.status(400).json({ status: false, message: "Notification ID is required" });
     }
 
     const { Notification } = req.tenantModels;
-
     const notification = await Notification.findByPk(id);
 
     if (!notification) {
-      return res.status(404).json({
-        status: false,
-        message: "Notification not found",
-      });
+      return res.status(404).json({ status: false, message: "Notification not found" });
     }
 
-    return res.status(200).json({
-      status: true,
-      data: notification,
-    });
+    return res.status(200).json({ status: true, data: notification });
   } catch (err) {
     console.error("Get Notification Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };
 
+// PATCH /notifications/:id/read - Mark one as read
 exports.markAsRead = async (req, res) => {
   try {
     const { id } = req.params;
 
     if (!id) {
-      return res.status(400).json({
-        status: false,
-        message: "Notification ID is required",
-      });
+      return res.status(400).json({ status: false, message: "Notification ID is required" });
     }
 
     const { Notification } = req.tenantModels;
-
     const notification = await Notification.findByPk(id);
 
     if (!notification) {
-      return res.status(404).json({
-        status: false,
-        message: "Notification not found",
-      });
+      return res.status(404).json({ status: false, message: "Notification not found" });
     }
 
-    await notification.update({
-      is_read: true,
-      read_at: new Date(),
-    });
+    await notification.update({ is_read: true });
 
     return res.status(200).json({
       status: true,
@@ -148,144 +140,91 @@ exports.markAsRead = async (req, res) => {
       data: notification,
     });
   } catch (err) {
-    console.error("Mark Notification Read Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
+    console.error("Mark As Read Error:", err);
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };
 
+// PATCH /notifications/read-all - Mark all as read
 exports.markAllAsRead = async (req, res) => {
   try {
-    const { recipient_id, recipient_type } = req.body;
-
-    if (!recipient_id || !recipient_type) {
-      return res.status(400).json({
-        status: false,
-        message: "Recipient ID and recipient type are required",
-      });
-    }
-
     const { Notification } = req.tenantModels;
 
+    const where = { is_read: false };
+
+    const userId = req.body.receiver_id || req.user?.id;
+    const userType = req.body.receiver_type ? req.body.receiver_type.toUpperCase() : (req.user?.type ? mapReceiverType(req.user.type) : null);
+
+    if (userId) where.receiver_id = userId;
+    if (userType) where.receiver_type = userType;
+
     const [updatedCount] = await Notification.update(
-      {
-        is_read: true,
-        read_at: new Date(),
-      },
-      {
-        where: {
-          recipient_id,
-          recipient_type,
-          is_read: false,
-        },
-      }
+      { is_read: true },
+      { where }
     );
 
     return res.status(200).json({
       status: true,
       message: `${updatedCount} notifications marked as read`,
-      data: { updatedCount },
+      updated_count: updatedCount,
     });
   } catch (err) {
-    console.error("Mark All Notifications Read Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
+    console.error("Mark All As Read Error:", err);
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };
 
+// DELETE /notifications/:id - Delete one notification
 exports.deleteNotification = async (req, res) => {
   try {
     const { id } = req.params;
 
     if (!id) {
-      return res.status(400).json({
-        status: false,
-        message: "Notification ID is required",
-      });
+      return res.status(400).json({ status: false, message: "Notification ID is required" });
     }
 
     const { Notification } = req.tenantModels;
-
     const notification = await Notification.findByPk(id);
 
     if (!notification) {
-      return res.status(404).json({
-        status: false,
-        message: "Notification not found",
-      });
+      return res.status(404).json({ status: false, message: "Notification not found" });
     }
 
     await notification.destroy();
 
-    return res.status(200).json({
-      status: true,
-      message: "Notification deleted successfully",
-    });
+    return res.status(200).json({ status: true, message: "Notification deleted successfully" });
   } catch (err) {
     console.error("Delete Notification Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };
 
-exports.sendBulkNotifications = async (req, res) => {
+// DELETE /notifications - Delete all notifications for logged-in user
+exports.deleteAllNotifications = async (req, res) => {
   try {
-    const { notifications, school_code } = req.body;
-
-    if (!notifications || !Array.isArray(notifications) || notifications.length === 0) {
-      return res.status(400).json({
-        status: false,
-        message: "Notifications array is required",
-      });
-    }
-
     const { Notification } = req.tenantModels;
 
-    const created = [];
-    const errors = [];
+    const where = {};
 
-    for (const notifData of notifications) {
-      try {
-        const { recipient_id, recipient_type, title, message, type } = notifData;
+    const userId = req.query.receiver_id || req.user?.id;
+    const userType = req.query.receiver_type ? req.query.receiver_type.toUpperCase() : (req.user?.type ? mapReceiverType(req.user.type) : null);
 
-        if (!recipient_id || !recipient_type || !title || !message) {
-          errors.push({ data: notifData, error: "Missing required fields" });
-          continue;
-        }
+    if (userId) where.receiver_id = userId;
+    if (userType) where.receiver_type = userType;
 
-        const newNotification = await Notification.create({
-          recipient_id,
-          recipient_type,
-          title,
-          message,
-          type: type || "info",
-          school_code,
-          is_read: false,
-        });
-
-        created.push(newNotification);
-      } catch (err) {
-        errors.push({ data: notifData, error: err.message });
-      }
+    if (!userId && !userType) {
+      return res.status(400).json({ status: false, message: "receiver_id or receiver_type is required" });
     }
 
-    return res.status(201).json({
+    const deletedCount = await Notification.destroy({ where });
+
+    return res.status(200).json({
       status: true,
-      message: `Successfully sent ${created.length} notifications`,
-      data: created,
-      errors: errors.length > 0 ? errors : undefined,
+      message: `${deletedCount} notifications deleted`,
+      deleted_count: deletedCount,
     });
   } catch (err) {
-    console.error("Send Bulk Notifications Error:", err);
-    return res.status(500).json({
-      status: false,
-      message: "Internal Server Error",
-    });
+    console.error("Delete All Notifications Error:", err);
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };

@@ -70,6 +70,16 @@ module.exports = (sequelize) => {
         defaultValue: false,
       },
 
+      is_published: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+      },
+
+      published_at: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+
       school_code: {
         type: DataTypes.STRING,
         allowNull: false,

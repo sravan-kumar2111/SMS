@@ -1,4 +1,5 @@
 const { Op, Sequelize } = require("sequelize");
+const { sendNotification } = require("../../../services/notification.service");
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 exports.markAttendance = async (req, res) => {
@@ -11,7 +12,7 @@ exports.markAttendance = async (req, res) => {
       return res.status(400).json({ status: false, message: "All required fields must be provided" });
     }
 
-    const { Attendance } = req.tenantModels;
+    const { Attendance, Student } = req.tenantModels;
 
     const created = [];
     const errors = [];
@@ -43,6 +44,42 @@ exports.markAttendance = async (req, res) => {
         });
 
         created.push(newAttendance);
+
+        const attStatus = (status || "present").toLowerCase();
+        const student = await Student.findByPk(studentId, { attributes: ["id", "first_name", "last_name"] });
+        const studentName = student ? `${student.first_name} ${student.last_name}`.trim() : "Student";
+
+        const statusMessages = {
+          present: `${studentName} has been marked Present for ${date}.`,
+          absent: `${studentName} has been marked Absent for ${date}.`,
+          late: `${studentName} arrived late for ${date}.`,
+          "half-day": `${studentName} has been marked Half-Day for ${date}.`,
+        };
+
+        const statusTitles = {
+          present: "✅ Attendance Marked",
+          absent: "⚠️ Absence Recorded",
+          late: "🕐 Late Attendance",
+          "half-day": "🕑 Half-Day Attendance",
+        };
+
+        const sendNotif = async (opts) => {
+          try {
+            await sendNotification(req.tenantModels, opts);
+          } catch (e) {
+            console.error("Attendance notification failed (non-blocking):", e.message);
+          }
+        };
+        await sendNotif({ receiver_id: studentId, receiver_type: "STUDENT", title: statusTitles[attStatus] || "📅 Attendance Marked", message: statusMessages[attStatus] || `${studentName} has been marked ${attStatus} for ${date}.`, type: "ATTENDANCE", reference_id: newAttendance.id, fcm_token: record.fcm_token || null, created_by: teacher_id });
+        await sendNotif({ receiver_id: teacher_id, receiver_type: "STAFF", title: "✅ Attendance Marked", message: `${studentName} marked as ${attStatus} for ${date}.`, type: "ATTENDANCE", reference_id: newAttendance.id, created_by: teacher_id });
+        const parentIds = new Set();
+        const junctionLinks = await req.tenantModels.ParentStudent.findAll({ where: { studentId }, attributes: ["parentId"] });
+        junctionLinks.forEach(l => parentIds.add(l.parentId));
+        const studentRec = await req.tenantModels.Student.findByPk(studentId, { attributes: ["parentId"] });
+        if (studentRec?.parentId) parentIds.add(studentRec.parentId);
+        for (const pid of parentIds) {
+          await sendNotif({ receiver_id: pid, receiver_type: "PARENT", title: statusTitles[attStatus] || "📅 Attendance Marked", message: `${studentName} marked as ${attStatus} for ${date}.`, type: "ATTENDANCE", reference_id: newAttendance.id, created_by: teacher_id });
+        }
       } catch (err) {
         errors.push({ data: record, error: err.message });
       }
@@ -260,7 +297,7 @@ exports.markBulkAttendance = async (req, res) => {
       });
     }
 
-    const { Attendance } = req.tenantModels;
+    const { Attendance, Student } = req.tenantModels;
 
     const created = [];
     const errors = [];
@@ -292,6 +329,42 @@ exports.markBulkAttendance = async (req, res) => {
         });
 
         created.push(newAttendance);
+
+        const attStatus = (status || "present").toLowerCase();
+        const student = await Student.findByPk(studentId, { attributes: ["id", "first_name", "last_name"] });
+        const studentName = student ? `${student.first_name} ${student.last_name}`.trim() : "Student";
+
+        const statusMessages = {
+          present: `${studentName} has been marked Present for ${date}.`,
+          absent: `${studentName} has been marked Absent for ${date}.`,
+          late: `${studentName} arrived late for ${date}.`,
+          "half-day": `${studentName} has been marked Half-Day for ${date}.`,
+        };
+
+        const statusTitles = {
+          present: "✅ Attendance Marked",
+          absent: "⚠️ Absence Recorded",
+          late: "🕐 Late Attendance",
+          "half-day": "🕑 Half-Day Attendance",
+        };
+
+        const sendNotif = async (opts) => {
+          try {
+            await sendNotification(req.tenantModels, opts);
+          } catch (e) {
+            console.error("Attendance notification failed (non-blocking):", e.message);
+          }
+        };
+        await sendNotif({ receiver_id: studentId, receiver_type: "STUDENT", title: statusTitles[attStatus] || "📅 Attendance Marked", message: statusMessages[attStatus] || `${studentName} has been marked ${attStatus} for ${date}.`, type: "ATTENDANCE", reference_id: newAttendance.id, fcm_token: record.fcm_token || null, created_by: teacher_id });
+        await sendNotif({ receiver_id: teacher_id, receiver_type: "STAFF", title: "✅ Attendance Marked", message: `${studentName} marked as ${attStatus} for ${date}.`, type: "ATTENDANCE", reference_id: newAttendance.id, created_by: teacher_id });
+        const parentIds = new Set();
+        const junctionLinks = await req.tenantModels.ParentStudent.findAll({ where: { studentId }, attributes: ["parentId"] });
+        junctionLinks.forEach(l => parentIds.add(l.parentId));
+        const studentRec = await req.tenantModels.Student.findByPk(studentId, { attributes: ["parentId"] });
+        if (studentRec?.parentId) parentIds.add(studentRec.parentId);
+        for (const pid of parentIds) {
+          await sendNotif({ receiver_id: pid, receiver_type: "PARENT", title: statusTitles[attStatus] || "📅 Attendance Marked", message: `${studentName} marked as ${attStatus} for ${date}.`, type: "ATTENDANCE", reference_id: newAttendance.id, created_by: teacher_id });
+        }
       } catch (err) {
         errors.push({ data: record, error: err.message });
       }

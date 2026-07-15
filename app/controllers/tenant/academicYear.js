@@ -632,6 +632,8 @@ exports.carryForwardExecute = async (req, res) => {
       return res.status(404).json({ status: false, message: "Target academic year not found" });
     }
 
+    const sourceAy = await AcademicYear.findByPk(sourceAcademicYearId);
+
     await carryForwardService.validateSourceYear(sourceAcademicYearId, targetAcademicYearId, req.tenantModels);
 
     // Refuse to re-run carry forward for a module that already has data in the target

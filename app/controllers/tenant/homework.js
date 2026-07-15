@@ -1,4 +1,8 @@
 const { Op } = require("sequelize");
+const path = require("path");
+const ExcelJS = require("exceljs");
+const { sendNotification, sendBulkNotifications } = require("../../../services/notification.service");
+const { getFileStream, extractKeyFromUrl } = require("../../../services/s3Service");
 
 exports.addHomework = async (req, res) => {
   try {
@@ -18,7 +22,7 @@ exports.addHomework = async (req, res) => {
       return res.status(400).json({ status: false, message: "All required fields must be provided" });
     }
 
-    const { Homework } = req.tenantModels;
+    const { Homework, Student, Subject, Staff, ParentStudent, Parent } = req.tenantModels;
 
     const attachments = req.files && req.files.length > 0
       ? req.files.map(f => f.path)
@@ -36,6 +40,77 @@ exports.addHomework = async (req, res) => {
       attachments,
       is_published: is_published || false,
     });
+
+    if (is_published) {
+      try {
+        const whereClause = { class_id };
+        if (section_id) whereClause.sectionId = section_id;
+        if (bodyAcademicYearId || req.context?.academicYearId) {
+          whereClause.academicYearId = bodyAcademicYearId || req.context?.academicYearId;
+        }
+
+        const students = await Student.findAll({ where: whereClause, attributes: ["id", "first_name", "last_name"] });
+
+        const subject = subject_id ? await Subject.findByPk(subject_id, { attributes: ["id", "subject_name"] }) : null;
+        const subjectName = subject?.subject_name || "General";
+
+        let teacherName = "Teacher";
+        if (teacher_id) {
+          const teacher = await Staff.findByPk(teacher_id, { attributes: ["id", "name"] });
+          if (teacher) teacherName = teacher.name;
+        }
+
+        const studentNotifications = students.map(s => ({
+          receiver_id: s.id,
+          receiver_type: "STUDENT",
+          title: "📚 New Homework Assigned",
+          message: `${subjectName}: ${title}. Due: ${submission_date}. Teacher: ${teacherName}`,
+          type: "HOMEWORK",
+          reference_id: newHomework.id,
+          created_by: teacher_id,
+        }));
+
+        if (studentNotifications.length > 0) {
+          await sendBulkNotifications(req.tenantModels, studentNotifications);
+        }
+
+        if (ParentStudent && Parent) {
+          const studentIds = students.map(s => s.id);
+          const studentNames = {};
+          students.forEach(s => { studentNames[s.id] = `${s.first_name || ""} ${s.last_name || ""}`.trim() || "Your child"; });
+
+          const parentLinks = await ParentStudent.findAll({
+            where: { studentId: { [Op.in]: studentIds } },
+            attributes: ["parentId", "studentId"],
+          });
+
+          const parentNotifications = [];
+          const notifiedParents = new Set();
+
+          for (const link of parentLinks) {
+            const parentKey = `${link.parentId}-${link.studentId}`;
+            if (notifiedParents.has(parentKey)) continue;
+            notifiedParents.add(parentKey);
+
+            parentNotifications.push({
+              receiver_id: link.parentId,
+              receiver_type: "PARENT",
+              title: "📚 Homework for Your Child",
+              message: `${studentNames[link.studentId]} has new homework in ${subjectName}: ${title}. Due: ${submission_date}. Teacher: ${teacherName}`,
+              type: "HOMEWORK",
+              reference_id: newHomework.id,
+              created_by: teacher_id,
+            });
+          }
+
+          if (parentNotifications.length > 0) {
+            await sendBulkNotifications(req.tenantModels, parentNotifications);
+          }
+        }
+      } catch (notifErr) {
+        console.error("Homework notification failed (non-blocking):", notifErr.message);
+      }
+    }
 
     return res.status(201).json({
       status: true,
@@ -438,7 +513,7 @@ exports.publishHomework = async (req, res) => {
       });
     }
 
-    const { Homework } = req.tenantModels;
+    const { Homework, Student, Subject, Staff, ParentStudent, Parent } = req.tenantModels;
 
     const homework = await Homework.findByPk(id);
 
@@ -450,6 +525,73 @@ exports.publishHomework = async (req, res) => {
     }
 
     await homework.update({ is_published: true });
+
+    try {
+      const whereClause = { class_id: homework.class_id };
+      if (homework.section_id) whereClause.section_id = homework.section_id;
+      if (homework.academicYearId) whereClause.academicYearId = homework.academicYearId;
+
+      const students = await Student.findAll({ where: whereClause, attributes: ["id", "first_name", "last_name"] });
+
+      const subject = homework.subject_id ? await Subject.findByPk(homework.subject_id, { attributes: ["id", "subject_name"] }) : null;
+      const subjectName = subject?.subject_name || "General";
+
+      let teacherName = "Teacher";
+      if (homework.teacher_id) {
+        const teacher = await Staff.findByPk(homework.teacher_id, { attributes: ["id", "name"] });
+        if (teacher) teacherName = teacher.name;
+      }
+
+      const studentNotifications = students.map(s => ({
+        receiver_id: s.id,
+        receiver_type: "STUDENT",
+        title: "📚 New Homework Published",
+        message: `${subjectName}: ${homework.title}. Due: ${homework.submission_date}. Teacher: ${teacherName}`,
+        type: "HOMEWORK",
+        reference_id: homework.id,
+        created_by: homework.teacher_id,
+      }));
+
+      if (studentNotifications.length > 0) {
+        await sendBulkNotifications(req.tenantModels, studentNotifications);
+      }
+
+      if (ParentStudent && Parent) {
+        const studentIds = students.map(s => s.id);
+        const studentNames = {};
+        students.forEach(s => { studentNames[s.id] = `${s.first_name || ""} ${s.last_name || ""}`.trim() || "Your child"; });
+
+        const parentLinks = await ParentStudent.findAll({
+          where: { studentId: { [Op.in]: studentIds } },
+          attributes: ["parentId", "studentId"],
+        });
+
+        const parentNotifications = [];
+        const notifiedParents = new Set();
+
+        for (const link of parentLinks) {
+          const parentKey = `${link.parentId}-${link.studentId}`;
+          if (notifiedParents.has(parentKey)) continue;
+          notifiedParents.add(parentKey);
+
+          parentNotifications.push({
+            receiver_id: link.parentId,
+            receiver_type: "PARENT",
+            title: "📚 Homework Published",
+            message: `New homework published for ${studentNames[link.studentId]} in ${subjectName}: ${homework.title}. Due: ${homework.submission_date}. Teacher: ${teacherName}`,
+            type: "HOMEWORK",
+            reference_id: homework.id,
+            created_by: homework.teacher_id,
+          });
+        }
+
+        if (parentNotifications.length > 0) {
+          await sendBulkNotifications(req.tenantModels, parentNotifications);
+        }
+      }
+    } catch (notifErr) {
+      console.error("Homework publish notification failed (non-blocking):", notifErr.message);
+    }
 
     return res.status(200).json({
       status: true,
@@ -692,5 +834,88 @@ exports.getThisWeekHomework = async (req, res) => {
       status: false,
       message: "Internal Server Error",
     });
+  }
+};
+
+const MIME_MAP = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".pdf": "application/pdf",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xls": "application/vnd.ms-excel",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".csv": "text/csv",
+  ".txt": "text/plain",
+  ".zip": "application/zip",
+  ".rar": "application/vnd.rar",
+};
+
+const INLINE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"]);
+
+exports.downloadHomeworkFile = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const fileIndex = parseInt(req.query.index, 10) || 0;
+
+    if (!id) {
+      return res.status(400).json({ status: false, message: "Homework ID is required" });
+    }
+
+    const { Homework } = req.tenantModels;
+
+    const homework = await Homework.findByPk(id);
+    if (!homework) {
+      return res.status(404).json({ status: false, message: "Homework not found" });
+    }
+
+    const attachments = homework.attachments;
+    if (!attachments || attachments.length === 0) {
+      return res.status(404).json({ status: false, message: "No files attached to this homework" });
+    }
+
+    if (fileIndex < 0 || fileIndex >= attachments.length) {
+      return res.status(400).json({
+        status: false,
+        message: `Invalid file index. Valid range: 0 to ${attachments.length - 1}`,
+      });
+    }
+
+    const fileUrl = attachments[fileIndex];
+    const ext = path.extname(new URL(fileUrl).pathname).toLowerCase();
+    const contentType = MIME_MAP[ext] || "application/octet-stream";
+    const isInline = INLINE_TYPES.has(contentType);
+    const filename = path.basename(new URL(fileUrl).pathname);
+
+    const key = extractKeyFromUrl(fileUrl);
+    if (!key) {
+      return res.status(400).json({ status: false, message: "Invalid file path" });
+    }
+
+    const s3Response = await getFileStream(key);
+    const stream = s3Response.Body;
+
+    if (!stream) {
+      return res.status(404).json({ status: false, message: "File not found on server" });
+    }
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader(
+      "Content-Disposition",
+      `${isInline ? "inline" : "attachment"}; filename="${filename}"`
+    );
+    if (s3Response.ContentLength) {
+      res.setHeader("Content-Length", s3Response.ContentLength);
+    }
+
+    stream.pipe(res);
+  } catch (err) {
+    console.error("Download Homework File Error:", err);
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
   }
 };

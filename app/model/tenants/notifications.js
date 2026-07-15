@@ -10,13 +10,13 @@ module.exports = (sequelize) => {
         primaryKey: true,
       },
 
-      recipient_id: {
+      receiver_id: {
         type: DataTypes.UUID,
         allowNull: false,
       },
 
-      recipient_type: {
-        type: DataTypes.ENUM("student", "staff", "parent"),
+      receiver_type: {
+        type: DataTypes.ENUM("STUDENT", "PARENT", "STAFF"),
         allowNull: false,
       },
 
@@ -31,8 +31,29 @@ module.exports = (sequelize) => {
       },
 
       type: {
-        type: DataTypes.ENUM("info", "alert", "reminder", "announcement"),
-        defaultValue: "info",
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+
+      priority: {
+        type: DataTypes.ENUM("LOW", "MEDIUM", "HIGH", "URGENT"),
+        defaultValue: "MEDIUM",
+        allowNull: false,
+      },
+
+      reference_type: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
+
+      reference_id: {
+        type: DataTypes.UUID,
+        allowNull: true,
+      },
+
+      school_id: {
+        type: DataTypes.UUID,
+        allowNull: true,
       },
 
       is_read: {
@@ -45,21 +66,19 @@ module.exports = (sequelize) => {
         allowNull: true,
       },
 
-      school_code: {
-        type: DataTypes.STRING,
-        allowNull: false,
+      created_by: {
+        type: DataTypes.UUID,
+        allowNull: true,
       },
     },
     {
       tableName: "notifications",
       timestamps: true,
       indexes: [
-        {
-          fields: ["recipient_id", "recipient_type"],
-        },
-        {
-          fields: ["school_code"],
-        },
+        { fields: ["receiver_id", "receiver_type"] },
+        { fields: ["type"] },
+        { fields: ["is_read"] },
+        { fields: ["createdAt"] },
       ],
     }
   );
