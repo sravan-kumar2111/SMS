@@ -2,6 +2,16 @@ const { Op, Sequelize } = require("sequelize");
 const { sendNotification } = require("../../../services/notification.service");
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function isHolidayOrSunday(Holiday, date) {
+  const day = new Date(date + "T00:00:00").getDay();
+  if (day === 0) return { blocked: true, reason: "Sunday" };
+
+  const holiday = await Holiday.findOne({ where: { date }, attributes: ["id", "holidayname"] });
+  if (holiday) return { blocked: true, reason: `Holiday (${holiday.holidayname})` };
+
+  return { blocked: false };
+}
+
 exports.markAttendance = async (req, res) => {
   try {
     const { class_id, section_id, teacher_id, date, academicYearId: bodyAcademicYearId, attendance } = req.body;
@@ -12,7 +22,12 @@ exports.markAttendance = async (req, res) => {
       return res.status(400).json({ status: false, message: "All required fields must be provided" });
     }
 
-    const { Attendance, Student } = req.tenantModels;
+    const { Attendance, Student, Holiday } = req.tenantModels;
+
+        const holidayCheck = await isHolidayOrSunday(Holiday, date);
+    if (holidayCheck.blocked) {
+      return res.status(400).json({ status: false, message: `Cannot mark attendance on ${holidayCheck.reason}. Date: ${date}` });
+    }
 
     const created = [];
     const errors = [];
@@ -297,7 +312,7 @@ exports.markBulkAttendance = async (req, res) => {
       });
     }
 
-    const { Attendance, Student } = req.tenantModels;
+    const { Attendance, Student, Holiday } = req.tenantModels;
 
     const created = [];
     const errors = [];
@@ -308,6 +323,12 @@ exports.markBulkAttendance = async (req, res) => {
 
         if (!studentId || !class_id || !section_id || !teacher_id || !academicYearId || !date) {
           errors.push({ data: record, error: "Missing required fields" });
+          continue;
+        }
+
+    const holidayCheck = await isHolidayOrSunday(Holiday, date);
+        if (holidayCheck.blocked) {
+          errors.push({ data: record, error: `Cannot mark attendance on ${holidayCheck.reason}. Date: ${date}` });
           continue;
         }
 

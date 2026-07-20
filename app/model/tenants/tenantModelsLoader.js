@@ -41,6 +41,7 @@ const HomeworkSubmissionModel = require("./homeworkSubmission");
 const SchoolWorkingDayModel = require("./schoolWorkingDay");
 const StaffLeaveAllocationModel = require("./staffLeaveAllocation");
 const DepartmentModel = require("./department");
+const DesignationModel = require("./designation");
 const TransportFeeModel = require("./TransportFee");
 const PaymentModel = require("./Payment");
 const RecordFeePaymentModel = require("./RecordFeePayment");
@@ -111,6 +112,7 @@ async function defineModels(sequelize) {
     SchoolWorkingDay: SchoolWorkingDayModel(sequelize, DataTypes),
     StaffLeaveAllocation: StaffLeaveAllocationModel(sequelize, DataTypes),
     Department: DepartmentModel(sequelize),
+    Designation: DesignationModel(sequelize),
     TransportFee: TransportFeeModel(sequelize, DataTypes),
     Payment: PaymentModel(sequelize, DataTypes),
     RecordFeePayment: RecordFeePaymentModel(sequelize, DataTypes),
@@ -606,6 +608,14 @@ async function defineModels(sequelize) {
     console.error("Staff last_login migration warning:", staffLoginMigrateErr.message);
   }
 
+  try {
+    await sequelize.query(
+      `ALTER TABLE staffs ADD COLUMN IF NOT EXISTS designation_id UUID;`
+    );
+  } catch (designationMigrateErr) {
+    console.error("Staff designation_id migration warning:", designationMigrateErr.message);
+  }
+
   // Ensure phone uniqueness in staffs — handles existing duplicates gracefully.
   // Scoped per academic year (not globally) so carrying a staff member forward into a
   // new academic year (a new row with the same phone/emp_number) doesn't collide.
@@ -829,7 +839,7 @@ async function defineModels(sequelize) {
   // ===========================
   // Associations
   // ===========================
-  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, ParentStudent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Payslip, Payroll } = models;
+  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, ParentStudent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Designation, Payslip, Payroll } = models;
 
   Section.belongsTo(Class, { foreignKey: "classId", as: "class" });
 
@@ -905,6 +915,9 @@ async function defineModels(sequelize) {
 
   Staff.belongsTo(Department, { foreignKey: "department_id", as: "department" });
   Department.hasMany(Staff, { foreignKey: "department_id", as: "staffs" });
+
+  Staff.belongsTo(Designation, { foreignKey: "designation_id", as: "designation" });
+  Designation.hasMany(Staff, { foreignKey: "designation_id", as: "staffs" });
 
   return models;
 }

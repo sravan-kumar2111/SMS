@@ -114,6 +114,11 @@ module.exports = (sequelize) => {
         allowNull: true,
       },
 
+      designation_id: {
+        type: DataTypes.UUID,
+        allowNull: true,
+      },
+
       last_login: {
         type: DataTypes.DATE,
         allowNull: true,

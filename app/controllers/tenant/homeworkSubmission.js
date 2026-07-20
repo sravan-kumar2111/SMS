@@ -1,5 +1,6 @@
 const { Op } = require("sequelize");
 const path = require("path");
+const { notifyTeacherOfSubmission } = require("../../../utils/homeworkSubmissionNotifier");
 
 exports.createHomeworkSubmission = async (req, res) => {
   try {
@@ -44,6 +45,12 @@ exports.createHomeworkSubmission = async (req, res) => {
       remarks,
       status: "submitted",
     });
+
+    // Fire-and-forget: notify the assigned teacher + submitting student via FCM.
+    // Notification failures must not affect the submission response.
+    notifyTeacherOfSubmission(req.tenantModels, submission, req.user).catch((err) =>
+      console.error("HomeworkSubmission notification fallback error:", err.message)
+    );
 
     return res.status(201).json({
       status: true,

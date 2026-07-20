@@ -1,4 +1,5 @@
 const { Op } = require("sequelize");
+const PDFDocument = require("pdfkit");
 const { sendNotification } = require("../../../services/notification.service");
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -199,12 +200,23 @@ exports.getMarks = async (req, res) => {
 
     const marksWhere = { exam_id, class_id, section_id, subject_id };
 
-    const [marks, totalStudents] = await Promise.all([
-      Mark.findAll({ where: marksWhere, attributes: ["marks_obtained", "is_published"] }),
+    const [marks, totalStudents, allStudents] = await Promise.all([
+      Mark.findAll({
+        where: marksWhere,
+        attributes: ["id", "student_id", "marks_obtained", "is_published"],
+      }),
       Student.count({
         where: { class_id, sectionId: section_id, academicYearId: exam?.academicYearId || null },
       }),
+      Student.findAll({
+        where: { class_id, sectionId: section_id, academicYearId: exam?.academicYearId || null },
+        attributes: ["id", "first_name", "last_name", "admission_number"],
+        raw: true,
+      }),
     ]);
+
+    const studentMap = {};
+    allStudents.forEach((s) => { studentMap[s.id] = s; });
 
     const marksEntered = marks.length;
     const totalMarks = marks.reduce((sum, m) => sum + Number(m.marks_obtained), 0);
@@ -222,6 +234,17 @@ exports.getMarks = async (req, res) => {
       status = "PARTIALLY_PUBLISHED";
     }
 
+    const enteredStudents = marks.map((m) => {
+      const student = studentMap[m.student_id];
+      return {
+        studentId: m.student_id,
+        admissionNo: student?.admission_number || null,
+        studentName: student ? `${student.first_name || ""} ${student.last_name || ""}`.trim() : null,
+        marksObtained: m.marks_obtained,
+        isPublished: m.is_published,
+      };
+    });
+
     const report = {
       id: `rep_${exam_id?.slice(0, 8) || "001"}`,
       examName: exam?.exam_name || null,
@@ -234,6 +257,7 @@ exports.getMarks = async (req, res) => {
       averageMarks,
       completionPercentage,
       status,
+      enteredStudents,
     };
 
     return res.status(200).json({
@@ -939,5 +963,188 @@ exports.publishResults = async (req, res) => {
       status: false,
       message: "Internal Server Error",
     });
+  }
+};
+
+exports.downloadMarksByStudentId = async (req, res) => {
+  try {
+    const { student_id, exam_id } = req.query;
+
+    if (!student_id || !exam_id) {
+      return res.status(400).json({ status: false, message: "student_id and exam_id are required" });
+    }
+
+    const {
+      Mark, Student, Exam, Subject, Class, Section, AcademicYear,
+    } = req.tenantModels;
+
+    const marks = await Mark.findAll({
+      where: { student_id: student_id.trim(), exam_id: exam_id.trim(), is_published: true },
+      include: [
+        { model: Student, as: "student", attributes: ["id", "first_name", "last_name", "roll_number", "admission_number"], required: false },
+        { model: Exam, as: "exam", attributes: ["id", "exam_name"], required: false },
+        { model: Subject, as: "subject", attributes: ["id", "subject_name"], required: false },
+        { model: Class, as: "class", attributes: ["id", "class_name"], required: false },
+        { model: Section, as: "section", attributes: ["id", "sectionName"], required: false },
+        { model: AcademicYear, as: "academicYear", attributes: ["id", "yearName"], required: false },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (!marks.length) {
+      return res.status(404).json({ status: false, message: "No published results found for this student and exam" });
+    }
+
+    const first = marks[0].get({ plain: true });
+    const studentName = first.student
+      ? `${first.student.first_name || ""} ${first.student.last_name || ""}`.trim()
+      : "Student";
+    const examName = first.exam?.exam_name || "Exam";
+    const className = first.class?.class_name || "";
+    const sectionName = first.section?.sectionName || "";
+    const academicYear = first.academicYear?.yearName || "";
+    const admissionNo = first.student?.admission_number || "";
+    const rollNo = first.student?.roll_number || "";
+
+    const doc = new PDFDocument({ margin: 40, size: "A4", bufferPages: true });
+    const pageWidth = doc.page.width - 80;
+    const left = 40;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename=marks_${studentName.replace(/\s+/g, "_")}_${examName.replace(/\s+/g, "_")}.pdf`);
+
+    doc.pipe(res);
+
+    doc.fontSize(18).font("Helvetica-Bold").text("Report Card", left, 40, { align: "center", width: pageWidth });
+    doc.moveDown(0.3);
+    doc.fontSize(10).font("Helvetica").text(`Generated on: ${new Date().toLocaleString()}`, { align: "center", width: pageWidth });
+    doc.moveDown(0.5);
+
+    doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");
+    doc.moveDown(0.5);
+
+    doc.fontSize(10).font("Helvetica-Bold").text("Student Details", left);
+    doc.moveDown(0.3);
+
+    const detailsLeft = left;
+    const detailsRight = left + pageWidth / 2;
+
+    doc.fontSize(9).font("Helvetica");
+    doc.text(`Name: ${studentName}`, detailsLeft, doc.y, { continued: true });
+    doc.text(`Admission No: ${admissionNo}`, detailsRight);
+
+    let y = doc.y;
+    doc.text(`Roll No: ${rollNo}`, detailsLeft, y, { continued: true });
+    doc.text(`Class: ${className} - ${sectionName}`, detailsRight);
+
+    y = doc.y;
+    doc.text(`Exam: ${examName}`, detailsLeft, y, { continued: true });
+    doc.text(`Academic Year: ${academicYear}`, detailsRight);
+
+    doc.moveDown(0.5);
+    doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");
+    doc.moveDown(0.5);
+
+    const colWidths = [35, 150, 70, 70, 70, 85];
+    const headers = ["S.No", "Subject", "Marks Obtained", "Max Marks", "Grade", "Remarks"];
+    const rowHeight = 20;
+
+    function drawTableHeader(docRef, yPos) {
+      docRef.fontSize(8).font("Helvetica-Bold").fillColor("#FFFFFF");
+      docRef.rect(left, yPos, pageWidth, rowHeight).fill("#2563EB");
+      let x = left;
+      for (let i = 0; i < headers.length; i++) {
+        docRef.fillColor("#FFFFFF").text(headers[i], x + 4, yPos + 5, { width: colWidths[i] - 8 });
+        x += colWidths[i];
+      }
+      docRef.fillColor("#000000");
+      return yPos + rowHeight;
+    }
+
+    let currentY = drawTableHeader(doc, doc.y);
+
+    let totalObtained = 0;
+    let totalMax = 0;
+
+    for (let i = 0; i < marks.length; i++) {
+      if (currentY + rowHeight > doc.page.height - 60) {
+        doc.addPage();
+        currentY = drawTableHeader(doc, 40);
+      }
+
+      const m = marks[i].get({ plain: true });
+      const bgColor = i % 2 === 1 ? "#F3F4F6" : "#FFFFFF";
+
+      doc.save();
+      doc.rect(left, currentY, pageWidth, rowHeight).fill(bgColor);
+      doc.restore();
+
+      const obtained = m.is_absent ? "AB" : String(m.marks_obtained ?? "-");
+      const maxM = String(m.max_marks ?? "-");
+      const grade = m.grade || "-";
+      const remarks = m.remarks ? (m.remarks.length > 25 ? m.remarks.substring(0, 25) + "..." : m.remarks) : "-";
+
+      if (!m.is_absent) {
+        totalObtained += Number(m.marks_obtained) || 0;
+        totalMax += Number(m.max_marks) || 0;
+      }
+
+      let x = left;
+      const cellY = currentY + 5;
+      doc.fontSize(8).font("Helvetica");
+
+      doc.text(String(i + 1), x + 4, cellY, { width: colWidths[0] - 8 });
+      x += colWidths[0];
+
+      doc.text(m.subject?.subject_name || "-", x + 4, cellY, { width: colWidths[1] - 8 });
+      x += colWidths[1];
+
+      doc.text(obtained, x + 4, cellY, { width: colWidths[2] - 8 });
+      x += colWidths[2];
+
+      doc.text(maxM, x + 4, cellY, { width: colWidths[3] - 8 });
+      x += colWidths[3];
+
+      doc.text(grade, x + 4, cellY, { width: colWidths[4] - 8 });
+      x += colWidths[4];
+
+      doc.text(remarks, x + 4, cellY, { width: colWidths[5] - 8 });
+
+      doc.save();
+      doc.moveTo(left, currentY + rowHeight).lineTo(left + pageWidth, currentY + rowHeight).stroke("#E5E7EB");
+      doc.restore();
+
+      currentY += rowHeight;
+    }
+
+    doc.save();
+    doc.moveTo(left, currentY).lineTo(left + pageWidth, currentY).stroke("#2563EB");
+    doc.restore();
+
+    currentY += 10;
+    const percentage = totalMax > 0 ? ((totalObtained / totalMax) * 100).toFixed(2) : "0.00";
+
+    doc.fontSize(10).font("Helvetica-Bold");
+    doc.text(`Total: ${totalObtained} / ${totalMax}`, left, currentY, { continued: true });
+    doc.text(`Percentage: ${percentage}%`, left + pageWidth / 2, currentY);
+
+    const totalPages = doc.bufferedPageRange().count;
+    for (let i = 0; i < totalPages; i++) {
+      doc.switchToPage(i);
+      const footerY = doc.page.height - 30;
+      doc.fontSize(8).font("Helvetica-Oblique").fillColor("#999999");
+      doc.text(
+        `Page ${i + 1} of ${totalPages}  |  Generated by School ERP`,
+        left, footerY, { align: "center", width: pageWidth }
+      );
+    }
+    doc.fillColor("#000000");
+
+    doc.end();
+  } catch (err) {
+    console.error("Download Marks By Student ID Error:", err);
+    if (!res.headersSent) {
+      return res.status(500).json({ status: false, message: "Failed to generate marks PDF" });
+    }
   }
 };

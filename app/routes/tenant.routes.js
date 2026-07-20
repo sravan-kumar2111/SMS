@@ -157,6 +157,7 @@ router.put("/updatemarkById/:id", auth, loadContext, markController.updateMark);
 router.delete("/deletemarkById/:id", auth, loadContext, markController.deleteMark);
 router.get("/studentsbysubject", auth, loadContext, markController.getStudentsBySubject);
 router.get("/getmarksbystudentId", auth, loadContext, markController.getMarksByStudentId);
+router.get("/marksdownload", auth, loadContext, markController.downloadMarksByStudentId);
 
 // Payroll
 router.get("/getallpayroll", auth, loadContext, payrollController.getPayrolls);
@@ -238,6 +239,7 @@ router.get("/getteachinghours", auth, loadContext, timetableController.getTeachi
 router.get("/getfreeperiods", auth, loadContext, timetableController.getFreePeriods);
 router.get("/getteacherTodayTimetable", auth, loadContext, timetableController.getTeacherTodayTimetable);
 router.get("/remaining-periods", auth, loadContext, timetableController.getRemainingPeriodsByClassSection);
+router.get("/free-teachers", auth, loadContext, timetableController.getCurrentFreeTeachers);
 
 // Exams
 router.post("/createexam", auth, loadContext, examController.addExam);
@@ -321,6 +323,7 @@ router.get("/getholidayById/:id", auth, loadContext, holidayController.getHolida
 router.put("/updateholidayById/:id", auth, loadContext, holidayController.updateHoliday);
 router.delete("/deleteholidayById/:id", auth, loadContext, holidayController.deleteHoliday);
 router.post("/bulkaddholidays", auth, loadContext, holidayController.bulkAddHolidays);
+router.get("/holidaysdownload", auth, loadContext, holidayController.downloadHolidayPdf);
 
 // Reports
 router.post("/createreports", auth, loadContext, reportController.addReport);

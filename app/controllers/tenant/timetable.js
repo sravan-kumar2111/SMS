@@ -95,13 +95,14 @@ exports.addTimetable = async (req, res) => {
         section_id,
         day_of_week: req.body.day_of_week,
         period_no,
+        subject_id: subject_id || null,
       },
     });
 
     if (conflicting) {
       return res.status(400).json({
         status: false,
-        message: "Period already occupied for this class and section on this day",
+        message: "This subject is already assigned to this period for this class and section on this day",
       });
     }
 
@@ -433,6 +434,8 @@ exports.updateTimetable = async (req, res) => {
     const updatedDay = req.body.day_of_week || timetable.day_of_week;
     const updatedPeriod = req.body.period_no || timetable.period_no;
 
+    const updatedSubject = req.body.subject_id !== undefined ? (req.body.subject_id || null) : timetable.subject_id;
+
     const conflicting = await Timetable.findOne({
       where: {
         id: { [Op.ne]: id },
@@ -440,13 +443,14 @@ exports.updateTimetable = async (req, res) => {
         section_id: updatedSection,
         day_of_week: updatedDay,
         period_no: updatedPeriod,
+        subject_id: updatedSubject,
       },
     });
 
     if (conflicting) {
       return res.status(400).json({
         status: false,
-        message: "Period already occupied for this class and section on this day",
+        message: "This subject is already assigned to this period for this class and section on this day",
       });
     }
 
@@ -742,7 +746,7 @@ exports.addTimetableBulk = async (req, res) => {
 
     const seen = new Set();
     entries = entries.filter(e => {
-      const key = `${e.class_id}|${e.section_id}|${e.day_of_week}|${e.period_no || ""}`;
+      const key = `${e.class_id}|${e.section_id}|${e.day_of_week}|${e.period_no || ""}|${e.subject_id || ""}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -755,19 +759,20 @@ exports.addTimetableBulk = async (req, res) => {
       section_id: e.section_id,
       day_of_week: e.day_of_week,
       period_no: e.period_no || null,
+      subject_id: e.subject_id || null,
     }));
 
     const existingRecords = await Timetable.findAll({
-      attributes: ["class_id", "section_id", "day_of_week", "period_no"],
+      attributes: ["class_id", "section_id", "day_of_week", "period_no", "subject_id"],
       where: { [Op.or]: orConditions },
       raw: true,
     });
 
     const existingKeys = new Set(
-      existingRecords.map(r => `${r.class_id}|${r.section_id}|${r.day_of_week}|${r.period_no || ""}`)
+      existingRecords.map(r => `${r.class_id}|${r.section_id}|${r.day_of_week}|${r.period_no || ""}|${r.subject_id || ""}`)
     );
 
-    const newEntries = entries.filter(e => !existingKeys.has(`${e.class_id}|${e.section_id}|${e.day_of_week}|${e.period_no || ""}`));
+    const newEntries = entries.filter(e => !existingKeys.has(`${e.class_id}|${e.section_id}|${e.day_of_week}|${e.period_no || ""}|${e.subject_id || ""}`));
 
     const skippedInDb = entries.length - newEntries.length;
     const totalSkipped = skippedInBatch + skippedInDb;
@@ -1248,6 +1253,131 @@ exports.getRemainingPeriodsByClassSection = async (req, res) => {
       status: false,
       message: "Internal Server Error",
       error: err.message,
+    });
+  }
+};
+
+exports.getCurrentFreeTeachers = async (req, res) => {
+  try {
+    const { academicYearId } = req.query;
+
+    const { Timetable, Staff, Department, Designation, Leave, StaffAttendance } = req.tenantModels;
+
+    const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+    const today = days[new Date().getDay()];
+    const now = new Date();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+    const todayStr = now.toISOString().split("T")[0];
+
+    const where = { day_of_week: today };
+    if (academicYearId) where.academicYearId = academicYearId;
+
+    const periods = await Timetable.findAll({
+      where,
+      order: [["period_no", "ASC"]],
+    });
+
+    const runningPeriod = periods.find((p) => {
+      if (!p.time_sloat) return false;
+      const parts = p.time_sloat.split("-");
+      if (parts.length !== 2) return false;
+      const [startH, startM] = parts[0].trim().split(":").map(Number);
+      const [endH, endM] = parts[1].trim().split(":").map(Number);
+      if (isNaN(startH) || isNaN(startM) || isNaN(endH) || isNaN(endM)) return false;
+      const startTotal = startH * 60 + startM;
+      const endTotal = endH * 60 + endM;
+      return currentMinutes >= startTotal && currentMinutes < endTotal;
+    });
+
+    const staffWhere = { status: "active" };
+    if (academicYearId) staffWhere.academicYearId = academicYearId;
+
+    const [activeStaff, absentToday, onLeave] = await Promise.all([
+      Staff.findAll({
+        where: staffWhere,
+        attributes: ["id", "emp_number", "name", "department_id", "designation_id"],
+        include: [
+          { model: Department, as: "department", attributes: ["id", "departmentName"] },
+          { model: Designation, as: "designation", attributes: ["id", "name"] },
+        ],
+        order: [["name", "ASC"]],
+      }),
+      StaffAttendance.findAll({
+        where: {
+          date: todayStr,
+          status: "absent",
+          ...(academicYearId && { academicYearId }),
+        },
+        attributes: ["staff_id"],
+        raw: true,
+      }),
+      Leave.findAll({
+        where: {
+          status: "approved",
+          start_date: { [Op.lte]: todayStr },
+          end_date: { [Op.gte]: todayStr },
+          ...(academicYearId && { academicYearId }),
+        },
+        attributes: ["staff_id"],
+        raw: true,
+      }),
+    ]);
+
+    const absentIds = new Set(absentToday.map((r) => r.staff_id));
+    const leaveIds = new Set(onLeave.map((r) => r.staff_id));
+
+    if (!runningPeriod) {
+      const freeTeachers = activeStaff
+        .filter((s) => !absentIds.has(s.id) && !leaveIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        employee_id: s.emp_number || null,
+        name: s.name || null,
+        designation: s.designation?.name || null,
+        department: s.department?.departmentName || null,
+      }));
+
+      return res.status(200).json({
+        status: true,
+        message: "No period is currently running.",
+        current_day: today,
+        current_time: currentTime,
+        count: freeTeachers.length,
+        data: freeTeachers,
+      });
+    }
+
+    const busyTeacherIds = new Set(
+      periods
+        .filter((p) => p.period_no === runningPeriod.period_no && p.teacher_id)
+        .map((p) => p.teacher_id)
+    );
+
+    const freeTeachers = activeStaff
+      .filter((s) => !busyTeacherIds.has(s.id) && !absentIds.has(s.id) && !leaveIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        employee_id: s.emp_number || null,
+        name: s.name || null,
+        designation: s.designation?.name || null,
+        department: s.department?.departmentName || null,
+      }));
+
+    return res.status(200).json({
+      status: true,
+      current_day: today,
+      current_period: runningPeriod.period_no,
+      current_time: currentTime,
+      count: freeTeachers.length,
+      data: freeTeachers,
+    });
+  } catch (err) {
+    console.error("Get Current Free Teachers Error:", err);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
     });
   }
 };
