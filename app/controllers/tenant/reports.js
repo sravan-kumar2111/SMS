@@ -1,6 +1,7 @@
 const { Op, Sequelize } = require("sequelize");
 const PDFDocument = require("pdfkit");
 const { v4: uuidv4 } = require("uuid");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -291,12 +292,17 @@ exports.downloadReport = async (req, res) => {
       });
     }
 
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id);
+
     const doc = new PDFDocument({ margin: 40, size: "A4" });
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename=reports_${Date.now()}.pdf`);
 
     doc.pipe(res);
+
+    drawHeader(doc);
+    doc.on("pageAdded", () => drawHeader(doc));
 
     const pageWidth = doc.page.width - 80;
     const left = 40;
@@ -307,11 +313,11 @@ exports.downloadReport = async (req, res) => {
       const r = reports[idx];
       const plain = r.get({ plain: true });
 
-      // Header
-      doc.fontSize(20).font("Helvetica-Bold").text(plain.reportype || "Report", left, 40, { align: "center" });
+      // Report title below school header
+      doc.fontSize(14).font("Helvetica-Bold").text(plain.reportype || "Report", left, doc.y, { align: "center", width: pageWidth });
       doc.moveDown(0.3);
-      doc.fontSize(10).font("Helvetica").text(`Generated on: ${new Date(plain.createdAt).toLocaleString()}`, { align: "center" });
-      doc.moveDown(1);
+      doc.fontSize(10).font("Helvetica").text(`Generated on: ${new Date(plain.createdAt).toLocaleString()}`, { align: "center", width: pageWidth });
+      doc.moveDown(0.8);
 
       // Divider
       doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");

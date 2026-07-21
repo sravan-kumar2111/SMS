@@ -2,6 +2,7 @@ const { Op, Sequelize } = require("sequelize");
 const PDFDocument = require("pdfkit");
 const path = require("path");
 const fs = require("fs");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 
 exports.createPayslip = async (req, res) => {
   try {
@@ -862,6 +863,8 @@ exports.downloadPayslip = async (req, res) => {
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     const monthName = monthNames[payslip.month - 1];
 
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id);
+
     const doc = new PDFDocument({ margin: 40, size: "A4" });
 
     res.setHeader("Content-Type", "application/pdf");
@@ -874,11 +877,14 @@ exports.downloadPayslip = async (req, res) => {
 
     const grossSalary = Number(((payslip.base_gross_salary || 0) + (payslip.total_earnings || 0)).toFixed(2));
 
-    // Header
-    doc.fontSize(20).font("Helvetica-Bold").text("PAYSLIP", left, 40, { align: "center" });
+    // School header
+    drawHeader(doc);
+
+    // Payslip title
+    doc.fontSize(16).font("Helvetica-Bold").text("PAYSLIP", left, doc.y, { align: "center", width: pageWidth });
     doc.moveDown(0.3);
-    doc.fontSize(10).font("Helvetica").text(`For the period of ${monthName} ${payslip.year}`, { align: "center" });
-    doc.moveDown(1);
+    doc.fontSize(10).font("Helvetica").text(`For the period of ${monthName} ${payslip.year}`, { align: "center", width: pageWidth });
+    doc.moveDown(0.8);
 
     // Divider
     doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");

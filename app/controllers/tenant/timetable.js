@@ -1,4 +1,6 @@
 const { Op, Sequelize } = require("sequelize");
+const PDFDocument = require("pdfkit");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const getWorkingDays = async (tenantModels, academicYearId, schoolWorkingDayId) => {
@@ -13,10 +15,16 @@ const getWorkingDays = async (tenantModels, academicYearId, schoolWorkingDayId) 
 
 function parseTimeToMinutes(t) {
   if (!t || typeof t !== "string") return null;
+  t = t.trim();
+  const isPM = /PM$/i.test(t);
+  const isAM = /AM$/i.test(t);
+  t = t.replace(/\s*(AM|PM)\s*$/i, "").trim();
   const parts = t.split(":");
   if (parts.length !== 2) return null;
-  const [h, m] = parts.map(Number);
+  let [h, m] = parts.map(Number);
   if (isNaN(h) || isNaN(m)) return null;
+  if (isPM && h !== 12) h += 12;
+  if (isAM && h === 12) h = 0;
   return h * 60 + m;
 }
 
@@ -104,6 +112,45 @@ exports.addTimetable = async (req, res) => {
         status: false,
         message: "This subject is already assigned to this period for this class and section on this day",
       });
+    }
+
+    // Check if the teacher is already assigned to another class/section at the same time
+    if (time_sloat && teacher_id) {
+      const { Class: ClassModel, Section: SectionModel } = req.tenantModels;
+      const teacherEntries = await Timetable.findAll({
+        where: {
+          teacher_id,
+          day_of_week: req.body.day_of_week,
+        },
+        raw: true,
+      });
+
+      const newStart = parseTimeToMinutes(time_sloat.split("-")[0]?.trim());
+      const newEnd = parseTimeToMinutes(time_sloat.split("-")[1]?.trim());
+
+      if (newStart !== null && newEnd !== null) {
+        for (const entry of teacherEntries) {
+          if (!entry.time_sloat) continue;
+          const entryParts = entry.time_sloat.split("-");
+          if (entryParts.length !== 2) continue;
+          const entryStart = parseTimeToMinutes(entryParts[0].trim());
+          const entryEnd = parseTimeToMinutes(entryParts[1].trim());
+          if (entryStart === null || entryEnd === null) continue;
+
+          if (isTimeOverlap(newStart, newEnd, entryStart, entryEnd)) {
+            const classNames = await ClassModel.findAll({ attributes: ["id", "class_name"], raw: true });
+            const sectionNames = await SectionModel.findAll({ attributes: ["id", "sectionName"], raw: true });
+            const classMap = Object.fromEntries(classNames.map(c => [c.id, c.class_name]));
+            const sectionMap = Object.fromEntries(sectionNames.map(s => [s.id, s.sectionName]));
+            const className = classMap[entry.class_id] || entry.class_id;
+            const sectionName = sectionMap[entry.section_id] || entry.section_id;
+            return res.status(400).json({
+              status: false,
+              message: `This teacher is already assigned to class ${className} section ${sectionName} during ${entry.time_sloat} on ${req.body.day_of_week}`,
+            });
+          }
+        }
+      }
     }
 
     const newTimetable = await Timetable.create({
@@ -454,6 +501,47 @@ exports.updateTimetable = async (req, res) => {
       });
     }
 
+    // Check if the teacher is already assigned to another class/section at the same time
+    const updatedTeacherId = req.body.teacher_id || timetable.teacher_id;
+    if (timeSloat && updatedTeacherId) {
+      const { Class: ClassModel, Section: SectionModel } = req.tenantModels;
+      const teacherEntries = await Timetable.findAll({
+        where: {
+          teacher_id: updatedTeacherId,
+          day_of_week: updatedDay,
+          id: { [Op.ne]: id },
+        },
+        raw: true,
+      });
+
+      const newStart = parseTimeToMinutes(timeSloat.split("-")[0]?.trim());
+      const newEnd = parseTimeToMinutes(timeSloat.split("-")[1]?.trim());
+
+      if (newStart !== null && newEnd !== null) {
+        for (const entry of teacherEntries) {
+          if (!entry.time_sloat) continue;
+          const entryParts = entry.time_sloat.split("-");
+          if (entryParts.length !== 2) continue;
+          const entryStart = parseTimeToMinutes(entryParts[0].trim());
+          const entryEnd = parseTimeToMinutes(entryParts[1].trim());
+          if (entryStart === null || entryEnd === null) continue;
+
+          if (isTimeOverlap(newStart, newEnd, entryStart, entryEnd)) {
+            const classNames = await ClassModel.findAll({ attributes: ["id", "class_name"], raw: true });
+            const sectionNames = await SectionModel.findAll({ attributes: ["id", "sectionName"], raw: true });
+            const classMap = Object.fromEntries(classNames.map(c => [c.id, c.class_name]));
+            const sectionMap = Object.fromEntries(sectionNames.map(s => [s.id, s.sectionName]));
+            const className = classMap[entry.class_id] || entry.class_id;
+            const sectionName = sectionMap[entry.section_id] || entry.section_id;
+            return res.status(400).json({
+              status: false,
+              message: `This teacher is already assigned to class ${className} section ${sectionName} during ${entry.time_sloat} on ${updatedDay}`,
+            });
+          }
+        }
+      }
+    }
+
     await timetable.update(req.body);
 
     return res.status(200).json({
@@ -772,17 +860,114 @@ exports.addTimetableBulk = async (req, res) => {
       existingRecords.map(r => `${r.class_id}|${r.section_id}|${r.day_of_week}|${r.period_no || ""}|${r.subject_id || ""}`)
     );
 
-    const newEntries = entries.filter(e => !existingKeys.has(`${e.class_id}|${e.section_id}|${e.day_of_week}|${e.period_no || ""}|${e.subject_id || ""}`));
+    let newEntries = entries.filter(e => !existingKeys.has(`${e.class_id}|${e.section_id}|${e.day_of_week}|${e.period_no || ""}|${e.subject_id || ""}`));
 
     const skippedInDb = entries.length - newEntries.length;
     const totalSkipped = skippedInBatch + skippedInDb;
 
+    // Teacher time overlap validation
+    const { Class: ClassModel, Section: SectionModel } = req.tenantModels;
+    const classNames = await ClassModel.findAll({ attributes: ["id", "class_name"], raw: true });
+    const sectionNames = await SectionModel.findAll({ attributes: ["id", "sectionName"], raw: true });
+    const classMap = Object.fromEntries(classNames.map(c => [c.id, c.class_name]));
+    const sectionMap = Object.fromEntries(sectionNames.map(s => [s.id, s.sectionName]));
+
+    // Fetch all existing timetable entries for the same teacher+day combos in one query
+    const teacherDayPairs = newEntries
+      .filter(e => e.teacher_id && e.time_sloat && e.day_of_week)
+      .map(e => ({ teacher_id: e.teacher_id, day_of_week: e.day_of_week }));
+
+    const uniqueTeacherDays = [];
+    const seenTeacherDay = new Set();
+    for (const pair of teacherDayPairs) {
+      const key = `${pair.teacher_id}|${pair.day_of_week}`;
+      if (!seenTeacherDay.has(key)) {
+        seenTeacherDay.add(key);
+        uniqueTeacherDays.push(pair);
+      }
+    }
+
+    const existingTeacherEntries = await Timetable.findAll({
+      where: {
+        [Op.or]: uniqueTeacherDays.map(p => ({ teacher_id: p.teacher_id, day_of_week: p.day_of_week })),
+      },
+      attributes: ["teacher_id", "day_of_week", "time_sloat", "class_id", "section_id"],
+      raw: true,
+    });
+
+    // Build a map: teacher_id|day_of_week -> [existing entries]
+    const existingByTeacherDay = {};
+    for (const rec of existingTeacherEntries) {
+      const key = `${rec.teacher_id}|${rec.day_of_week}`;
+      if (!existingByTeacherDay[key]) existingByTeacherDay[key] = [];
+      existingByTeacherDay[key].push(rec);
+    }
+
+    const teacherErrors = [];
+
+    for (let i = 0; i < newEntries.length; i++) {
+      const entry = newEntries[i];
+      if (!entry.teacher_id || !entry.time_sloat || !entry.day_of_week) continue;
+
+      const entryStart = parseTimeToMinutes(entry.time_sloat.split("-")[0]?.trim());
+      const entryEnd = parseTimeToMinutes(entry.time_sloat.split("-")[1]?.trim());
+      if (entryStart === null || entryEnd === null) continue;
+
+      const teacherDayKey = `${entry.teacher_id}|${entry.day_of_week}`;
+
+      // Check against existing DB entries
+      const existingList = existingByTeacherDay[teacherDayKey] || [];
+      for (const ex of existingList) {
+        if (!ex.time_sloat) continue;
+        const exStart = parseTimeToMinutes(ex.time_sloat.split("-")[0]?.trim());
+        const exEnd = parseTimeToMinutes(ex.time_sloat.split("-")[1]?.trim());
+        if (exStart === null || exEnd === null) continue;
+        if (isTimeOverlap(entryStart, entryEnd, exStart, exEnd)) {
+          const cn = classMap[ex.class_id] || ex.class_id;
+          const sn = sectionMap[ex.section_id] || ex.section_id;
+          teacherErrors.push({
+            row: i + 1,
+            teacher_id: entry.teacher_id,
+            message: `Teacher already assigned to class ${cn} section ${sn} during ${ex.time_sloat} on ${entry.day_of_week}`,
+          });
+          break;
+        }
+      }
+
+      // Check against earlier entries in the same batch
+      for (let j = 0; j < i; j++) {
+        const prev = newEntries[j];
+        if (prev.teacher_id !== entry.teacher_id || prev.day_of_week !== entry.day_of_week) continue;
+        if (!prev.time_sloat) continue;
+        const prevStart = parseTimeToMinutes(prev.time_sloat.split("-")[0]?.trim());
+        const prevEnd = parseTimeToMinutes(prev.time_sloat.split("-")[1]?.trim());
+        if (prevStart === null || prevEnd === null) continue;
+        if (isTimeOverlap(entryStart, entryEnd, prevStart, prevEnd)) {
+          const cn = classMap[prev.class_id] || prev.class_id;
+          const sn = sectionMap[prev.section_id] || prev.section_id;
+          teacherErrors.push({
+            row: i + 1,
+            teacher_id: entry.teacher_id,
+            message: `Teacher already assigned to class ${cn} section ${sn} during ${prev.time_sloat} on ${entry.day_of_week} (duplicate in same batch)`,
+          });
+          break;
+        }
+      }
+    }
+
+    if (teacherErrors.length) {
+      errors.push(...teacherErrors);
+      // Remove entries with teacher conflicts from newEntries
+      const errorRows = new Set(teacherErrors.map(e => e.row));
+      newEntries = newEntries.filter((_, idx) => !errorRows.has(idx + 1));
+    }
+
     if (!newEntries.length) {
       return res.status(200).json({
         status: true,
-        message: `All ${totalSkipped} timetable entry(s) already exist.`,
+        message: `All entries skipped.`,
         inserted: 0,
-        failed: failedCount,
+        failed: failedCount + teacherErrors.length,
         skipped: totalSkipped,
         ...(errors.length ? { errors } : {}),
       });
@@ -1379,5 +1564,186 @@ exports.getCurrentFreeTeachers = async (req, res) => {
       status: false,
       message: "Internal Server Error",
     });
+  }
+};
+
+exports.downloadTimetablePdf = async (req, res) => {
+  try {
+    const { teacher_id, class_id, section_id, academicYearId, schoolWorkingDayId } = req.query;
+
+    const { Timetable, Class, Section, Subject, Staff } = req.tenantModels;
+
+    const where = {};
+    if (class_id) where.class_id = class_id;
+    if (section_id) where.section_id = section_id;
+    if (teacher_id) where.teacher_id = teacher_id;
+
+    const queryAcademicYearId = academicYearId || req.context?.academicYearId;
+    if (queryAcademicYearId) where.academicYearId = queryAcademicYearId;
+    if (schoolWorkingDayId) where.schoolWorkingDayId = schoolWorkingDayId;
+
+    const workingDays = await getWorkingDays(req.tenantModels, queryAcademicYearId, schoolWorkingDayId);
+    if (workingDays) {
+      where.day_of_week = { [Op.in]: workingDays };
+    }
+
+    const timetables = await Timetable.findAll({
+      where,
+      include: [
+        { model: Class, as: "class", attributes: ["id", "class_name"] },
+        { model: Section, as: "section", attributes: ["id", "sectionName"] },
+        { model: Subject, as: "subject", attributes: ["id", "subject_name"] },
+        { model: Staff, as: "teacher", attributes: ["id", "name"] },
+      ],
+      order: [
+        ["day_of_week", "ASC"],
+        ["period_no", "ASC"],
+      ],
+    });
+
+    if (!timetables.length) {
+      return res.status(404).json({ status: false, message: "No timetable entries found" });
+    }
+
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id || req.schoolId);
+
+    const doc = new PDFDocument({ margin: 40, size: "A4", bufferPages: true });
+    const pageWidth = doc.page.width - 80;
+    const left = 40;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename=timetable_${Date.now()}.pdf`);
+    doc.pipe(res);
+
+    drawHeader(doc);
+    doc.on("pageAdded", () => drawHeader(doc));
+
+    let filterLabel = "All";
+    if (teacher_id) {
+      const t = timetables.find(e => e.teacher);
+      filterLabel = `Teacher: ${t?.teacher?.name || teacher_id}`;
+    } else if (class_id || section_id) {
+      const parts = [];
+      const c = timetables.find(e => e.class);
+      const s = timetables.find(e => e.section);
+      if (c) parts.push(c.class.class_name);
+      if (s) parts.push(s.section.sectionName);
+      filterLabel = `Class: ${parts.join(" - ")}`;
+    }
+
+    doc.fontSize(14).font("Helvetica-Bold").text("Timetable", left, doc.y, { align: "center", width: pageWidth });
+    doc.moveDown(0.15);
+    doc.fontSize(9).font("Helvetica").fillColor("#666666");
+    doc.text(filterLabel, { align: "center", width: pageWidth });
+    doc.text(`Generated on: ${new Date().toLocaleString()}`, { align: "center", width: pageWidth });
+    doc.fillColor("#000000");
+    doc.moveDown(0.4);
+
+    doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");
+    doc.moveDown(0.4);
+
+    const grouped = {};
+    timetables.forEach(t => {
+      const day = t.day_of_week?.toLowerCase();
+      if (!grouped[day]) grouped[day] = [];
+      grouped[day].push(t);
+    });
+
+    const dayOrder = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    const colWidths = [50, 120, 160, 120, 50];
+    const headers = ["Period", "Time", "Subject", "Teacher", "Room"];
+    const rowHeight = 20;
+
+    function drawTableHeader(docRef, y) {
+      docRef.fontSize(9).font("Helvetica-Bold").fillColor("#FFFFFF");
+      docRef.rect(left, y, pageWidth, rowHeight).fill("#2563EB");
+      let x = left;
+      for (let i = 0; i < headers.length; i++) {
+        docRef.fillColor("#FFFFFF").text(headers[i], x + 4, y + 5, { width: colWidths[i] - 8 });
+        x += colWidths[i];
+      }
+      docRef.fillColor("#000000");
+      return y + rowHeight;
+    }
+
+    let currentY = doc.y;
+
+    for (const day of dayOrder) {
+      if (!grouped[day]) continue;
+      const entries = grouped[day];
+
+      if (currentY + 30 + rowHeight > doc.page.height - 60) {
+        doc.addPage();
+        currentY = doc.y;
+      }
+
+      doc.fontSize(11).font("Helvetica-Bold").fillColor("#2563EB");
+      doc.text(day.charAt(0).toUpperCase() + day.slice(1), left, currentY);
+      doc.fillColor("#000000");
+      currentY = doc.y + 4;
+
+      currentY = drawTableHeader(doc, currentY);
+
+      for (let i = 0; i < entries.length; i++) {
+        if (currentY + rowHeight > doc.page.height - 60) {
+          doc.addPage();
+          currentY = drawTableHeader(doc, doc.y);
+        }
+
+        const t = entries[i];
+        const bgColor = i % 2 === 1 ? "#F3F4F6" : "#FFFFFF";
+
+        doc.save();
+        doc.rect(left, currentY, pageWidth, rowHeight).fill(bgColor);
+        doc.restore();
+
+        let x = left;
+        const cellY = currentY + 5;
+        doc.fontSize(8).font("Helvetica").fillColor("#000000");
+
+        doc.text(String(t.period_no || "-"), x + 4, cellY, { width: colWidths[0] - 8 });
+        x += colWidths[0];
+
+        doc.text(t.time_sloat || "-", x + 4, cellY, { width: colWidths[1] - 8 });
+        x += colWidths[1];
+
+        doc.text(t.subject?.subject_name || "-", x + 4, cellY, { width: colWidths[2] - 8 });
+        x += colWidths[2];
+
+        doc.text(t.teacher?.name || "-", x + 4, cellY, { width: colWidths[3] - 8 });
+        x += colWidths[3];
+
+        doc.text(t.room_no || "-", x + 4, cellY, { width: colWidths[4] - 8 });
+
+        doc.save();
+        doc.moveTo(left, currentY + rowHeight).lineTo(left + pageWidth, currentY + rowHeight).stroke("#E5E7EB");
+        doc.restore();
+
+        currentY += rowHeight;
+      }
+
+      currentY += 12;
+    }
+
+    const totalPages = doc.bufferedPageRange().count;
+    for (let i = 0; i < totalPages; i++) {
+      doc.switchToPage(i);
+      const footerY = doc.page.height - 30;
+      doc.fontSize(8).font("Helvetica-Oblique").fillColor("#999999");
+      doc.text(
+        `Page ${i + 1} of ${totalPages}  |  Generated by School ERP`,
+        left,
+        footerY,
+        { align: "center", width: pageWidth }
+      );
+    }
+    doc.fillColor("#000000");
+
+    doc.end();
+  } catch (err) {
+    console.error("Download Timetable PDF Error:", err);
+    if (!res.headersSent) {
+      return res.status(500).json({ status: false, message: "Failed to generate timetable PDF" });
+    }
   }
 };

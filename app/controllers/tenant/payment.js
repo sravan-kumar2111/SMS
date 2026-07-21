@@ -1,5 +1,6 @@
 const { Op, Sequelize } = require("sequelize");
 const PDFDocument = require("pdfkit");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 
 async function resolveFeeName(models, fee_type, fee_reference_id, feehead_id) {
   const { StudentFeeAssignment, FeeStructure, FeeHeadMaster, TransportFee, FeeConcession } = models;
@@ -1646,6 +1647,8 @@ exports.downloadPaymentReceipt = async (req, res) => {
         : Promise.resolve(null),
     ]);
 
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id);
+
     const doc = new PDFDocument({ margin: 40, size: "A4" });
 
     res.setHeader("Content-Type", "application/pdf");
@@ -1656,10 +1659,12 @@ exports.downloadPaymentReceipt = async (req, res) => {
     const pageWidth = doc.page.width - 80;
     const left = 40;
 
-    doc.fontSize(20).font("Helvetica-Bold").text("PAYMENT RECEIPT", left, 40, { align: "center" });
+    drawHeader(doc);
+
+    doc.fontSize(16).font("Helvetica-Bold").text("PAYMENT RECEIPT", left, doc.y, { align: "center", width: pageWidth });
     doc.moveDown(0.3);
-    doc.fontSize(10).font("Helvetica").text(`Receipt No: ${payment.receipt_no}`, { align: "center" });
-    doc.moveDown(1);
+    doc.fontSize(10).font("Helvetica").text(`Receipt No: ${payment.receipt_no}`, { align: "center", width: pageWidth });
+    doc.moveDown(0.8);
 
     doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");
     doc.moveDown(0.8);

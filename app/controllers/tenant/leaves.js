@@ -136,7 +136,7 @@ exports.getLeaves = async (req, res) => {
     const where = {};
     if (staff_id) where.staff_id = staff_id;
     if (leave_type) where.leave_type = leave_type;
-    if (status) where.status = status;
+    if (status) where.status = status.toLowerCase();
     if (req.context.academicYearId) where.academicYearId = req.context.academicYearId;
 
     const leaves = await Leave.findAll({

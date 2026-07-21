@@ -240,6 +240,7 @@ router.get("/getfreeperiods", auth, loadContext, timetableController.getFreePeri
 router.get("/getteacherTodayTimetable", auth, loadContext, timetableController.getTeacherTodayTimetable);
 router.get("/remaining-periods", auth, loadContext, timetableController.getRemainingPeriodsByClassSection);
 router.get("/free-teachers", auth, loadContext, timetableController.getCurrentFreeTeachers);
+router.get("/downloadtimetable", auth, loadContext, timetableController.downloadTimetablePdf);
 
 // Exams
 router.post("/createexam", auth, loadContext, examController.addExam);
@@ -256,6 +257,7 @@ router.post("/exams-timetable/bulk", auth, loadContext, upload.single("file"), e
 router.put("/updateexams-timetableById/:id", auth, loadContext, examsTimetableController.updateExamsTimetable);
 router.delete("/deleteexams-timetableById/:id", auth, loadContext, examsTimetableController.deleteExamsTimetable);
 router.get("/getexam-subjects", auth, loadContext, examsTimetableController.getExamSubjects);
+router.get("/availableteachersforexam", auth, loadContext, examsTimetableController.getAvailableTeachersForExam);
 router.get("/examtimetableByTeacherId/:teacherId", auth, loadContext, examsTimetableController.getExamsTimetableByTeacherId);
 router.get("/todayexamtimetable", auth, loadContext, examsTimetableController.getTodayExamTimetable);
 router.get("/upcomingexams", auth, loadContext, examsTimetableController.getUpcomingExamTimetable);

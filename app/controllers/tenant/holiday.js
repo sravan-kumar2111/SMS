@@ -1,5 +1,6 @@
 const { Op } = require("sequelize");
 const PDFDocument = require("pdfkit");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 
 exports.addHoliday = async (req, res) => {
   try {
@@ -63,12 +64,33 @@ exports.addHoliday = async (req, res) => {
       academicYearId: academicYearId || null,
     }));
 
-    const created = await Holiday.bulkCreate(holidayData);
+    const existingHolidays = await Holiday.findAll({
+      where: {
+        date: { [Op.in]: dates },
+        school_code,
+      },
+      attributes: ["date"],
+      raw: true,
+    });
+
+    const existingDates = new Set(existingHolidays.map(h => h.date));
+    const newHolidayData = holidayData.filter(h => !existingDates.has(h.date));
+    const skippedDates = holidayData.filter(h => existingDates.has(h.date)).map(h => h.date);
+
+    if (!newHolidayData.length) {
+      return res.status(409).json({
+        status: false,
+        message: `Holiday already exists for date(s): ${skippedDates.join(", ")}`,
+      });
+    }
+
+    const created = await Holiday.bulkCreate(newHolidayData);
 
     return res.status(201).json({
       status: true,
       message: `${created.length} holiday(s) added successfully`,
       count: created.length,
+      skipped: skippedDates.length ? skippedDates : undefined,
       data: created,
     });
   } catch (err) {
@@ -278,12 +300,34 @@ exports.bulkAddHolidays = async (req, res) => {
       });
     }
 
-    const created = await Holiday.bulkCreate(validHolidays);
+    const allDates = validHolidays.map(h => h.date);
+    const existingHolidays = await Holiday.findAll({
+      where: {
+        date: { [Op.in]: allDates },
+      },
+      attributes: ["date"],
+      raw: true,
+    });
+
+    const existingDateSet = new Set(existingHolidays.map(h => h.date));
+    const newValidHolidays = validHolidays.filter(h => !existingDateSet.has(h.date));
+    const skippedDates = validHolidays.filter(h => existingDateSet.has(h.date)).map(h => h.date);
+
+    if (!newValidHolidays.length) {
+      return res.status(409).json({
+        status: false,
+        message: `Holiday already exists for date(s): ${skippedDates.join(", ")}`,
+        errors: errors.length ? errors : undefined,
+      });
+    }
+
+    const created = await Holiday.bulkCreate(newValidHolidays);
 
     return res.status(201).json({
       status: true,
       message: `${created.length} holiday(s) added successfully`,
       count: created.length,
+      skipped: skippedDates.length ? skippedDates : undefined,
       data: created,
       errors: errors.length ? errors : undefined,
     });
@@ -330,6 +374,8 @@ exports.downloadHolidayPdf = async (req, res) => {
       return res.status(404).json({ status: false, message: "No holidays found" });
     }
 
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id);
+
     const doc = new PDFDocument({ margin: 40, size: "A4", bufferPages: true });
     const pageWidth = doc.page.width - 80;
     const left = 40;
@@ -339,11 +385,10 @@ exports.downloadHolidayPdf = async (req, res) => {
 
     doc.pipe(res);
 
-    const titleY = 40;
-    const schoolName = req.context?.school_name || school_code || "School";
-    doc.fontSize(18).font("Helvetica-Bold").text(schoolName, left, titleY, { align: "center", width: pageWidth });
-    doc.moveDown(0.2);
-    doc.fontSize(14).font("Helvetica-Bold").text("Holiday List", { align: "center", width: pageWidth });
+    drawHeader(doc);
+    doc.on("pageAdded", () => drawHeader(doc));
+
+    doc.fontSize(14).font("Helvetica-Bold").text("Holiday List", left, doc.y, { align: "center", width: pageWidth });
     doc.moveDown(0.2);
     doc.fontSize(9).font("Helvetica").fillColor("#666666");
     doc.text(`Generated on: ${new Date().toLocaleString()}`, { align: "center", width: pageWidth });
@@ -389,7 +434,7 @@ exports.downloadHolidayPdf = async (req, res) => {
     for (let i = 0; i < holidays.length; i++) {
       if (currentY + rowHeight > doc.page.height - 60) {
         doc.addPage();
-        currentY = drawTableHeader(doc, 40);
+        currentY = drawTableHeader(doc, doc.y);
       }
 
       const h = holidays[i];

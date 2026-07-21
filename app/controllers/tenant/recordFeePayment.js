@@ -1,5 +1,6 @@
 const { Op } = require("sequelize");
 const PDFDocument = require("pdfkit");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -304,6 +305,8 @@ exports.downloadRecordFeePaymentById = async (req, res) => {
       Section.findByPk(record.section_id, { attributes: ["sectionName"] }),
     ]);
 
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id);
+
     const doc = new PDFDocument({ margin: 40, size: "A4" });
 
     res.setHeader("Content-Type", "application/pdf");
@@ -314,11 +317,14 @@ exports.downloadRecordFeePaymentById = async (req, res) => {
     const pageWidth = doc.page.width - 80;
     const left = 40;
 
+    // School header
+    drawHeader(doc);
+
     // Header
-    doc.fontSize(20).font("Helvetica-Bold").text("PAYMENT RECEIPT", left, 40, { align: "center" });
+    doc.fontSize(16).font("Helvetica-Bold").text("PAYMENT RECEIPT", left, doc.y, { align: "center", width: pageWidth });
     doc.moveDown(0.3);
-    doc.fontSize(10).font("Helvetica").text(`Receipt No: ${record.receipt_no}`, { align: "center" });
-    doc.moveDown(1);
+    doc.fontSize(10).font("Helvetica").text(`Receipt No: ${record.receipt_no}`, { align: "center", width: pageWidth });
+    doc.moveDown(0.8);
 
     // Divider
     doc.moveTo(left, doc.y).lineTo(left + pageWidth, doc.y).stroke("#CCCCCC");

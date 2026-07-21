@@ -3,14 +3,21 @@ const { sendNotification, sendBulkNotifications } = require("../../../services/n
 
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
+const getLocalDay = (dateStr) => {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  return DAY_NAMES[new Date(year, month - 1, day).getDay()];
+};
+
 const getWorkingDays = async (tenantModels, academicYearId, schoolWorkingDayId) => {
   if (schoolWorkingDayId) {
     const record = await tenantModels.SchoolWorkingDay.findByPk(schoolWorkingDayId);
-    return record ? record.selected_days.map(d => d.toLowerCase()) : null;
+    if (!record || !record.selected_days || !record.selected_days.length) return [];
+    return record.selected_days.map(d => d.toLowerCase());
   }
   if (!academicYearId) return null;
   const record = await tenantModels.SchoolWorkingDay.findOne({ where: { academicYearId } });
-  return record ? record.selected_days.map(d => d.toLowerCase()) : null;
+  if (!record || !record.selected_days || !record.selected_days.length) return [];
+  return record.selected_days.map(d => d.toLowerCase());
 };
 
 exports.addExamsTimetable = async (req, res) => {
@@ -27,6 +34,7 @@ exports.addExamsTimetable = async (req, res) => {
       academicYearId,
       teacher_id,
       schoolWorkingDayId,
+      syllabus,
     } = req.body;
 
     if (!class_id || !subject_id || !section_id || !examnameid || !exam_date || !start_time || !end_time || !academicYearId) {
@@ -35,10 +43,16 @@ exports.addExamsTimetable = async (req, res) => {
 
     const { ExamsTimetable } = req.tenantModels;
 
-    const examDay = DAY_NAMES[new Date(exam_date).getDay()];
-    const workingDays = await getWorkingDays(req.tenantModels, academicYearId, schoolWorkingDayId);
-    if (workingDays && !workingDays.includes(examDay)) {
-      return res.status(400).json({ status: false, message: `Cannot schedule exam on ${examDay} (${exam_date}) as it is not a working day` });
+    const examDay = getLocalDay(exam_date);
+    if (examDay === "sunday") {
+      return res.status(400).json({ status: false, message: `Cannot schedule exam on ${examDay} (${exam_date}). Exams are not allowed on Sundays` });
+    }
+
+    if (req.tenantModels.Holiday) {
+      const holiday = await req.tenantModels.Holiday.findOne({ where: { date: exam_date } });
+      if (holiday) {
+        return res.status(400).json({ status: false, message: `Cannot schedule exam on ${exam_date} as it is a holiday (${holiday.holidayname})` });
+      }
     }
 
     const conflicting = await ExamsTimetable.findOne({
@@ -60,6 +74,49 @@ exports.addExamsTimetable = async (req, res) => {
       });
     }
 
+    if (teacher_id) {
+      const teacherAssigned = await ExamsTimetable.findOne({
+        where: {
+          teacher_id,
+          exam_date,
+          [Op.and]: [
+            { start_time: { [Op.lt]: end_time } },
+            { end_time: { [Op.gt]: start_time } },
+          ],
+        },
+        attributes: ["id", "room_no"],
+      });
+
+      if (teacherAssigned) {
+        const assignedRoom = teacherAssigned.room_no || "unknown";
+        return res.status(400).json({
+          status: false,
+          message: `Teacher is already assigned to room ${assignedRoom} for this date and time`,
+        });
+      }
+    }
+
+    if (room_no) {
+      const roomOccupied = await ExamsTimetable.findOne({
+        where: {
+          room_no,
+          exam_date,
+          [Op.and]: [
+            { start_time: { [Op.lt]: end_time } },
+            { end_time: { [Op.gt]: start_time } },
+          ],
+        },
+        attributes: ["id", "teacher_id"],
+      });
+
+      if (roomOccupied) {
+        return res.status(400).json({
+          status: false,
+          message: `Room ${room_no} is already occupied for this date and time`,
+        });
+      }
+    }
+
     const newExamsTimetable = await ExamsTimetable.create({
       class_id,
       subject_id,
@@ -72,20 +129,27 @@ exports.addExamsTimetable = async (req, res) => {
       academicYearId,
       teacher_id,
       schoolWorkingDayId,
+      syllabus: syllabus || null,
     });
 
+    const { Class, Section, Subject, Exam, Staff } = req.tenantModels;
+    const [classData, sectionData, subjectData, examData, teacherData] = await Promise.all([
+      Class.findByPk(class_id, { attributes: ["id", "class_name"] }),
+      Section.findByPk(section_id, { attributes: ["id", "sectionName"] }),
+      Subject.findByPk(subject_id, { attributes: ["id", "subject_name"] }),
+      Exam.findByPk(examnameid, { attributes: ["id", "exam_name"] }),
+      teacher_id ? Staff.findByPk(teacher_id, { attributes: ["id", "name"] }) : Promise.resolve(null),
+    ]);
+
     try {
-      const { Student, Subject, Exam, ParentStudent } = req.tenantModels;
+      const { Student, ParentStudent } = req.tenantModels;
 
       const whereClause = { class_id, sectionId: section_id };
       if (academicYearId) whereClause.academicYearId = academicYearId;
 
       const students = await Student.findAll({ where: whereClause, attributes: ["id"] });
-      const subject = await Subject.findByPk(subject_id, { attributes: ["id", "subject_name"] });
-      const subjectName = subject?.subject_name || "General";
-
-      const examName = await Exam.findByPk(examnameid, { attributes: ["id", "exam_name"] });
-      const examLabel = examName?.exam_name || "Exam";
+      const subjectName = subjectData?.subject_name || "General";
+      const examLabel = examData?.exam_name || "Exam";
 
       const notifications = students.map(s => ({
         receiver_id: s.id,
@@ -134,17 +198,18 @@ exports.addExamsTimetable = async (req, res) => {
       message: "Exam timetable entry added successfully",
       data: {
         id: newExamsTimetable.id,
-        class_id: newExamsTimetable.class_id,
-        subject_id: newExamsTimetable.subject_id,
-        section_id: newExamsTimetable.section_id,
-        examnameid: newExamsTimetable.examnameid,
         exam_date: newExamsTimetable.exam_date,
         start_time: newExamsTimetable.start_time,
         end_time: newExamsTimetable.end_time,
         room_no: newExamsTimetable.room_no,
         academicYearId: newExamsTimetable.academicYearId,
-        teacher_id: newExamsTimetable.teacher_id,
         schoolWorkingDayId: newExamsTimetable.schoolWorkingDayId,
+        syllabus: newExamsTimetable.syllabus,
+        class: classData ? { id: classData.id, class_name: classData.class_name } : null,
+        section: sectionData ? { id: sectionData.id, sectionName: sectionData.sectionName } : null,
+        subject: subjectData ? { id: subjectData.id, subject_name: subjectData.subject_name } : null,
+        exam: examData ? { id: examData.id, exam_name: examData.exam_name } : null,
+        teacher: teacherData ? { id: teacherData.id, name: teacherData.name } : null,
         createdAt: newExamsTimetable.createdAt,
         updatedAt: newExamsTimetable.updatedAt,
       },
@@ -201,6 +266,7 @@ exports.getExamsTimetables = async (req, res) => {
       start_time: t.start_time,
       end_time: t.end_time,
       room_no: t.room_no,
+      syllabus: t.syllabus,
       class: t.class
         ? { id: t.class.id, class_name: t.class.class_name }
         : null,
@@ -271,6 +337,7 @@ exports.getExamsTimetableById = async (req, res) => {
         start_time: examsTimetable.start_time,
         end_time: examsTimetable.end_time,
         room_no: examsTimetable.room_no,
+        syllabus: examsTimetable.syllabus,
         class: examsTimetable.class
           ? { id: examsTimetable.class.id, class_name: examsTimetable.class.class_name }
           : null,
@@ -320,12 +387,16 @@ exports.updateExamsTimetable = async (req, res) => {
     }
 
     if (req.body.exam_date) {
-      const examDay = DAY_NAMES[new Date(req.body.exam_date).getDay()];
-      const academicYearId = req.body.academicYearId || examsTimetable.academicYearId;
-      const schoolWorkingDayId = req.body.schoolWorkingDayId || examsTimetable.schoolWorkingDayId;
-      const workingDays = await getWorkingDays(req.tenantModels, academicYearId, schoolWorkingDayId);
-      if (workingDays && !workingDays.includes(examDay)) {
-        return res.status(400).json({ status: false, message: `Cannot reschedule exam on ${examDay} (${req.body.exam_date}) as it is not a working day` });
+      const examDay = getLocalDay(req.body.exam_date);
+      if (examDay === "sunday") {
+        return res.status(400).json({ status: false, message: `Cannot reschedule exam on ${examDay} (${req.body.exam_date}). Exams are not allowed on Sundays` });
+      }
+
+      if (req.tenantModels.Holiday) {
+        const holiday = await req.tenantModels.Holiday.findOne({ where: { date: req.body.exam_date } });
+        if (holiday) {
+          return res.status(400).json({ status: false, message: `Cannot reschedule exam on ${req.body.exam_date} as it is a holiday (${holiday.holidayname})` });
+        }
       }
     }
 
@@ -353,6 +424,53 @@ exports.updateExamsTimetable = async (req, res) => {
         status: false,
         message: "Time slot conflicts with an existing exam for this class on the same date",
       });
+    }
+
+    const updatedTeacher = req.body.teacher_id || examsTimetable.teacher_id;
+    if (updatedTeacher) {
+      const teacherAssigned = await ExamsTimetable.findOne({
+        where: {
+          teacher_id: updatedTeacher,
+          id: { [Op.ne]: id },
+          exam_date: updatedDate,
+          [Op.and]: [
+            { start_time: { [Op.lt]: updatedEnd } },
+            { end_time: { [Op.gt]: updatedStart } },
+          ],
+        },
+        attributes: ["id", "room_no"],
+      });
+
+      if (teacherAssigned) {
+        const assignedRoom = teacherAssigned.room_no || "unknown";
+        return res.status(400).json({
+          status: false,
+          message: `Teacher is already assigned to room ${assignedRoom} for this date and time`,
+        });
+      }
+    }
+
+    const updatedRoom = req.body.room_no || examsTimetable.room_no;
+    if (updatedRoom) {
+      const roomOccupied = await ExamsTimetable.findOne({
+        where: {
+          room_no: updatedRoom,
+          id: { [Op.ne]: id },
+          exam_date: updatedDate,
+          [Op.and]: [
+            { start_time: { [Op.lt]: updatedEnd } },
+            { end_time: { [Op.gt]: updatedStart } },
+          ],
+        },
+        attributes: ["id", "teacher_id"],
+      });
+
+      if (roomOccupied) {
+        return res.status(400).json({
+          status: false,
+          message: `Room ${updatedRoom} is already occupied for this date and time`,
+        });
+      }
     }
 
     const oldTeacherId = examsTimetable.teacher_id;
@@ -461,6 +579,73 @@ exports.getExamSubjects = async (req, res) => {
   }
 };
 
+exports.getAvailableTeachersForExam = async (req, res) => {
+  try {
+    const { exam_date, start_time, end_time, academicYearId: qAcademicYearId } = req.query;
+
+    if (!exam_date || !start_time || !end_time) {
+      return res.status(400).json({ status: false, message: "exam_date, start_time, and end_time are required" });
+    }
+
+    const { ExamsTimetable, Staff } = req.tenantModels;
+
+    const where = {
+      exam_date,
+      [Op.and]: [
+        { start_time: { [Op.lt]: end_time } },
+        { end_time: { [Op.gt]: start_time } },
+      ],
+      teacher_id: { [Op.ne]: null },
+    };
+
+    const assignedEntries = await ExamsTimetable.findAll({
+      where,
+      attributes: ["teacher_id", "room_no"],
+      raw: true,
+    });
+
+    const assignedTeacherIds = [...new Set(assignedEntries.map(e => e.teacher_id))];
+
+    const teacherRoomMap = {};
+    for (const entry of assignedEntries) {
+      if (!teacherRoomMap[entry.teacher_id]) {
+        teacherRoomMap[entry.teacher_id] = entry.room_no || "N/A";
+      }
+    }
+
+    const staffWhere = {};
+    const ayId = qAcademicYearId || req.context?.academicYearId;
+    if (ayId) staffWhere.academicYearId = ayId;
+
+    const allTeachers = await Staff.findAll({
+      where: staffWhere,
+      attributes: ["id", "name", "phone", "email", "role"],
+      order: [["name", "ASC"]],
+    });
+
+    const available = allTeachers.filter(t => !assignedTeacherIds.includes(t.id));
+
+    const assigned = allTeachers
+      .filter(t => assignedTeacherIds.includes(t.id))
+      .map(t => ({ ...t.toJSON(), room_no: teacherRoomMap[t.id] || "N/A" }));
+
+    return res.status(200).json({
+      status: true,
+      exam_date,
+      start_time,
+      end_time,
+      total: allTeachers.length,
+      available_count: available.length,
+      assigned_count: assigned.length,
+      available_teachers: available,
+      assigned_teachers: assigned,
+    });
+  } catch (err) {
+    console.error("Get Available Teachers For Exam Error:", err);
+    return res.status(500).json({ status: false, message: "Internal Server Error" });
+  }
+};
+
 exports.getExamsTimetableByTeacherId = async (req, res) => {
   try {
     const { teacherId } = req.params;
@@ -497,6 +682,7 @@ exports.getExamsTimetableByTeacherId = async (req, res) => {
       start_time: t.start_time,
       end_time: t.end_time,
       room_no: t.room_no,
+      syllabus: t.syllabus,
       class: t.class
         ? { id: t.class.id, name: t.class.class_name }
         : null,
@@ -560,6 +746,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
           academicYearId: String(row.academicYearId).trim(),
           teacher_id: row.teacher_id ? String(row.teacher_id).trim() : null,
           schoolWorkingDayId: row.schoolWorkingDayId ? String(row.schoolWorkingDayId).trim() : null,
+          syllabus: row.syllabus ? String(row.syllabus).trim() : null,
         }));
 
       entries.push(...excelEntries);
@@ -580,6 +767,7 @@ exports.addExamsTimetableBulk = async (req, res) => {
           academicYearId: t.academicYearId.trim(),
           teacher_id: t.teacher_id?.trim() || null,
           schoolWorkingDayId: t.schoolWorkingDayId?.trim() || null,
+          syllabus: t.syllabus?.trim() || null,
         }));
 
       entries.push(...manualEntries);
@@ -589,61 +777,43 @@ exports.addExamsTimetableBulk = async (req, res) => {
       return res.status(400).json({ status: false, message: "No valid exam timetable data provided. Each row needs class_id, subject_id, section_id, examnameid, exam_date, start_time, end_time, and academicYearId." });
     }
 
-    const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-
-    const workingDayCache = {};
-    const workingDayLookups = new Map();
-
-    for (const entry of entries) {
-      const key = entry.schoolWorkingDayId || entry.academicYearId || "default";
-      if (!workingDayLookups.has(key)) {
-        workingDayLookups.set(key, { schoolWorkingDayId: entry.schoolWorkingDayId, academicYearId: entry.academicYearId });
-      }
-    }
-
-    await Promise.all(
-      [...workingDayLookups].map(([key, lookup]) =>
-        getWorkingDays(req.tenantModels, lookup.academicYearId, lookup.schoolWorkingDayId)
-          .then(days => { workingDayCache[key] = days; })
-      )
-    );
-
     const errors = [];
     const validEntries = [];
 
+    let holidayDates = new Set();
+    if (req.tenantModels.Holiday) {
+      try {
+        const allDates = [...new Set(entries.map(e => e.exam_date))];
+        const holidays = await req.tenantModels.Holiday.findAll({
+          where: { date: { [Op.in]: allDates } },
+          attributes: ["date", "holidayname"],
+          raw: true,
+        });
+        holidays.forEach(h => holidayDates.add(h.date));
+      } catch (e) { /* skip */ }
+    }
+
     entries.forEach((entry, idx) => {
       const row = idx + 1;
-      const key = entry.schoolWorkingDayId || entry.academicYearId || "default";
-      const workingDays = workingDayCache[key];
 
-      if (workingDays === null) {
-        validEntries.push(entry);
+      const day = getLocalDay(entry.exam_date);
+      if (day === "sunday") {
+        errors.push({ row, exam_date: entry.exam_date, day, message: "Exams are not allowed on Sundays" });
         return;
       }
 
-      const parsed = new Date(entry.exam_date);
-      if (isNaN(parsed.getTime())) {
-        validEntries.push(entry);
+      if (holidayDates.has(entry.exam_date)) {
+        errors.push({ row, exam_date: entry.exam_date, message: "Exam cannot be scheduled on a holiday" });
         return;
       }
 
-      const day = dayNames[parsed.getDay()];
-      if (!workingDays.includes(day)) {
-        errors.push({
-          row,
-          exam_date: entry.exam_date,
-          day,
-          message: "Exam cannot be scheduled on a holiday/non-working day",
-        });
-      } else {
-        validEntries.push(entry);
-      }
+      validEntries.push(entry);
     });
 
     if (!validEntries.length) {
       return res.status(400).json({
         status: false,
-        message: "No valid records found. All entries fall on holidays/non-working days.",
+        message: "No valid records found. All entries fall on Sundays or holidays.",
         errors,
       });
     }
@@ -799,6 +969,7 @@ exports.getUpcomingExamTimetable = async (req, res) => {
       start_time: t.start_time,
       end_time: t.end_time,
       room_no: t.room_no,
+      syllabus: t.syllabus,
       class: t.class
         ? { id: t.class.id, class_name: t.class.class_name }
         : null,
@@ -893,6 +1064,7 @@ exports.getTodayExamTimetable = async (req, res) => {
         start_time: exam.start_time,
         end_time: exam.end_time,
         room_no: exam.room_no,
+        syllabus: exam.syllabus,
       });
       grouped[classId].total_exams++;
     }

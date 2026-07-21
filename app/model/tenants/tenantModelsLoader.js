@@ -49,6 +49,7 @@ const FeeHeadMasterModel = require("./FeeHeadMaster");
 const FeeStructureModel = require("./FeeStructure");
 const StudentFeeAssignmentModel = require("./StudentFeeAssignment");
 const ParentStudentModel = require("./parentStudent");
+const ExamPreparationModel = require("./examPreparation");
 
 const modelsCache = new WeakMap();
 
@@ -120,6 +121,7 @@ async function defineModels(sequelize) {
     FeeStructure: FeeStructureModel(sequelize, DataTypes),
     StudentFeeAssignment: StudentFeeAssignmentModel(sequelize, DataTypes),
     ParentStudent: ParentStudentModel(sequelize, DataTypes),
+    ExamPreparation: ExamPreparationModel(sequelize, DataTypes),
   };
 
   // Drop old notifications table if it has incompatible schema (before sync)
@@ -504,6 +506,9 @@ async function defineModels(sequelize) {
       `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS examnameid UUID;`
     );
     await sequelize.query(
+      `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS syllabus TEXT;`
+    );
+    await sequelize.query(
       `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS exam_name CASCADE;`
     );
     await sequelize.query(
@@ -606,6 +611,14 @@ async function defineModels(sequelize) {
     );
   } catch (staffLoginMigrateErr) {
     console.error("Staff last_login migration warning:", staffLoginMigrateErr.message);
+  }
+
+  try {
+    await sequelize.query(
+      `ALTER TABLE exams_timetables ADD COLUMN IF NOT EXISTS syllabus TEXT;`
+    );
+  } catch (syllabusMigrateErr) {
+    console.error("Exams timetable syllabus migration warning:", syllabusMigrateErr.message);
   }
 
   try {
@@ -836,10 +849,51 @@ async function defineModels(sequelize) {
     console.error("Parent–student migration warning:", parentStudentMigrateErr.message);
   }
 
+  // Exam Preparations table migration
+  // ===========================
+  try {
+    const [epTableExists] = await sequelize.query(
+      `SELECT 1 FROM information_schema.tables WHERE table_name='exam_preparations'`
+    );
+    if (!epTableExists.length) {
+      await sequelize.query(`
+        CREATE TABLE IF NOT EXISTS exam_preparations (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          "exam_timetable_id" UUID NOT NULL,
+          "subject_id" UUID NOT NULL,
+          "class_id" UUID NOT NULL,
+          "section_id" UUID NOT NULL,
+          "teacher_id" UUID NOT NULL,
+          "academicYearId" UUID NOT NULL,
+          "school_id" UUID,
+          syllabus_topics JSONB DEFAULT '[]',
+          completed_topics JSONB DEFAULT '[]',
+          status VARCHAR(20) DEFAULT 'PENDING',
+          prep_start_date DATE,
+          prep_end_date DATE,
+          total_hours_planned FLOAT DEFAULT 0,
+          total_hours_spent FLOAT DEFAULT 0,
+          remarks TEXT,
+          created_by UUID,
+          "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+          "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+        );
+      `);
+      await sequelize.query(`CREATE INDEX IF NOT EXISTS idx_ep_exam_timetable ON exam_preparations ("exam_timetable_id");`);
+      await sequelize.query(`CREATE INDEX IF NOT EXISTS idx_ep_class ON exam_preparations ("class_id");`);
+      await sequelize.query(`CREATE INDEX IF NOT EXISTS idx_ep_subject ON exam_preparations ("subject_id");`);
+      await sequelize.query(`CREATE INDEX IF NOT EXISTS idx_ep_teacher ON exam_preparations ("teacher_id");`);
+      await sequelize.query(`CREATE INDEX IF NOT EXISTS idx_ep_status ON exam_preparations (status);`);
+      await sequelize.query(`CREATE INDEX IF NOT EXISTS idx_ep_academic_year ON exam_preparations ("academicYearId");`);
+    }
+  } catch (epMigrateErr) {
+    console.error("Exam preparation migration warning:", epMigrateErr.message);
+  }
+
   // ===========================
   // Associations
   // ===========================
-  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, ParentStudent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Designation, Payslip, Payroll } = models;
+  const { Report, Section, Class, AcademicYear, Staff, Student, Parent, ParentStudent, Timetable, Subject, ExamsTimetable, Exam, Attendance, Homework, Leave, StudyMaterial, Mark, SchoolWorkingDay, StaffLeaveAllocation, Department, Designation, Payslip, Payroll, ExamPreparation } = models;
 
   Section.belongsTo(Class, { foreignKey: "classId", as: "class" });
 
@@ -918,6 +972,14 @@ async function defineModels(sequelize) {
 
   Staff.belongsTo(Designation, { foreignKey: "designation_id", as: "designation" });
   Designation.hasMany(Staff, { foreignKey: "designation_id", as: "staffs" });
+
+  // Exam Preparation associations
+  ExamPreparation.belongsTo(ExamsTimetable, { foreignKey: "exam_timetable_id", as: "examTimetable" });
+  ExamsTimetable.hasMany(ExamPreparation, { foreignKey: "exam_timetable_id", as: "preparations" });
+  ExamPreparation.belongsTo(Subject, { foreignKey: "subject_id", as: "subject" });
+  ExamPreparation.belongsTo(Class, { foreignKey: "class_id", as: "class" });
+  ExamPreparation.belongsTo(Section, { foreignKey: "section_id", as: "section" });
+  ExamPreparation.belongsTo(Staff, { foreignKey: "teacher_id", as: "teacher" });
 
   return models;
 }

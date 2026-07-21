@@ -1,6 +1,7 @@
 const { Op } = require("sequelize");
 const PDFDocument = require("pdfkit");
 const { sendNotification } = require("../../../services/notification.service");
+const { createHeaderDrawer } = require("../../utils/pdfSchoolHeader");
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -1006,6 +1007,8 @@ exports.downloadMarksByStudentId = async (req, res) => {
     const admissionNo = first.student?.admission_number || "";
     const rollNo = first.student?.roll_number || "";
 
+    const { drawHeader } = await createHeaderDrawer(req.user?.school_id);
+
     const doc = new PDFDocument({ margin: 40, size: "A4", bufferPages: true });
     const pageWidth = doc.page.width - 80;
     const left = 40;
@@ -1015,7 +1018,10 @@ exports.downloadMarksByStudentId = async (req, res) => {
 
     doc.pipe(res);
 
-    doc.fontSize(18).font("Helvetica-Bold").text("Report Card", left, 40, { align: "center", width: pageWidth });
+    drawHeader(doc);
+    doc.on("pageAdded", () => drawHeader(doc));
+
+    doc.fontSize(14).font("Helvetica-Bold").text("Report Card", left, doc.y, { align: "center", width: pageWidth });
     doc.moveDown(0.3);
     doc.fontSize(10).font("Helvetica").text(`Generated on: ${new Date().toLocaleString()}`, { align: "center", width: pageWidth });
     doc.moveDown(0.5);
@@ -1069,7 +1075,7 @@ exports.downloadMarksByStudentId = async (req, res) => {
     for (let i = 0; i < marks.length; i++) {
       if (currentY + rowHeight > doc.page.height - 60) {
         doc.addPage();
-        currentY = drawTableHeader(doc, 40);
+        currentY = drawTableHeader(doc, doc.y);
       }
 
       const m = marks[i].get({ plain: true });
