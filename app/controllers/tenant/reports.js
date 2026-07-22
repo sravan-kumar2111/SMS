@@ -352,7 +352,11 @@ exports.downloadReport = async (req, res) => {
       if (plain.data) {
         const reportData = typeof plain.data === "string" ? JSON.parse(plain.data) : plain.data;
 
+        const skipSections = ["filters", "report_type", "generated_at", "report_type"];
+
         for (const [sectionKey, sectionValue] of Object.entries(reportData)) {
+          if (skipSections.includes(sectionKey)) continue;
+
           if (doc.y > doc.page.height - 100) {
             doc.addPage();
           }
@@ -364,21 +368,35 @@ exports.downloadReport = async (req, res) => {
           doc.fontSize(11).font("Helvetica-Bold").text(label, left);
           doc.moveDown(0.3);
 
+          const isUuid = (val) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val));
+
           if (Array.isArray(sectionValue)) {
             if (sectionValue.length > 0) {
-              const headers = Object.keys(sectionValue[0]);
-              drawReportTable(doc, left, pageWidth, headers, sectionValue);
+              const idFields = ["student_id", "staff_id", "teacher_id", "id", "fee_reference_id"];
+              const headers = Object.keys(sectionValue[0]).filter(
+                (h) => !idFields.includes(h) && !isUuid(sectionValue[0][h])
+              );
+              if (headers.length > 6) {
+                drawReportTableCompact(doc, left, pageWidth, headers, sectionValue);
+              } else {
+                drawReportTable(doc, left, pageWidth, headers, sectionValue);
+              }
             } else {
               doc.fontSize(9).font("Helvetica").fillColor("#666666").text("No data", left);
               doc.fillColor("#000000");
             }
           } else if (sectionValue !== null && typeof sectionValue === "object") {
             for (const [k, v] of Object.entries(sectionValue)) {
+              if (isUuid(v)) continue;
               const keyLabel = k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-              doc.fontSize(9).font("Helvetica").text(`${keyLabel}: ${v !== null && typeof v === "object" ? JSON.stringify(v) : v}`, left, doc.y, { width: pageWidth });
+              const displayVal = v !== null && typeof v === "object" ? JSON.stringify(v) : v;
+              if (k === keyLabel && isUuid(displayVal)) continue;
+              doc.fontSize(10).font("Helvetica").text(`${keyLabel}: ${displayVal}`, left, doc.y, { width: pageWidth });
             }
           } else {
-            doc.fontSize(9).font("Helvetica").text(`${sectionValue}`, left);
+            if (!isUuid(sectionValue)) {
+              doc.fontSize(10).font("Helvetica").text(`${sectionValue}`, left);
+            }
           }
 
           doc.moveDown(0.5);
@@ -404,22 +422,57 @@ exports.downloadReport = async (req, res) => {
 
 function drawReportTable(doc, left, width, headers, rows) {
   const colW = width / headers.length;
-  const cellPadding = 3;
-  const rowH = 14;
+  const cellPadding = 4;
+  const headerH = 18;
 
-  // Header
-  doc.fontSize(7).font("Helvetica-Bold").fillColor("#FFFFFF");
-  doc.rect(left, doc.y, width, rowH).fill("#2563EB");
+  doc.fontSize(9).font("Helvetica-Bold").fillColor("#FFFFFF");
+  const headerY = doc.y;
+  doc.rect(left, headerY, width, headerH).fill("#2563EB");
   let hx = left;
   for (const h of headers) {
     const label = h.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-    doc.fillColor("#FFFFFF").text(label, hx + cellPadding, doc.y + cellPadding, { width: colW - cellPadding * 2 });
+    doc.fillColor("#FFFFFF").text(label, hx + cellPadding, headerY + cellPadding, { width: colW - cellPadding * 2, height: headerH, lineBreak: false });
     hx += colW;
   }
   doc.fillColor("#000000");
+  doc.y = headerY + headerH;
+  doc.moveDown(0.4);
+
+  doc.font("Helvetica").fontSize(9);
+  for (const row of rows) {
+    if (doc.y > doc.page.height - 40) {
+      doc.addPage();
+    }
+    const rowY = doc.y;
+    let rx = left;
+    for (const h of headers) {
+      let val = row[h] !== null && row[h] !== undefined ? String(row[h]) : "";
+      if (val.length > 35) val = val.substring(0, 35) + "...";
+      doc.text(val, rx + cellPadding, rowY + 2, { width: colW - cellPadding * 2 });
+      rx += colW;
+    }
+    doc.moveDown(0.3);
+  }
+}
+
+function drawReportTableCompact(doc, left, width, headers, rows) {
+  const colW = width / headers.length;
+  const cellPadding = 3;
+
+  doc.fontSize(7).font("Helvetica-Bold").fillColor("#FFFFFF");
+  const headerY = doc.y;
+  const headerH = 14;
+  doc.rect(left, headerY, width, headerH).fill("#2563EB");
+  let hx = left;
+  for (const h of headers) {
+    const label = h.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    doc.fillColor("#FFFFFF").text(label, hx + cellPadding, headerY + 3, { width: colW - cellPadding * 2, height: headerH, lineBreak: false });
+    hx += colW;
+  }
+  doc.fillColor("#000000");
+  doc.y = headerY + headerH;
   doc.moveDown(0.3);
 
-  // Rows
   doc.font("Helvetica").fontSize(7);
   for (const row of rows) {
     if (doc.y > doc.page.height - 40) {
@@ -428,8 +481,9 @@ function drawReportTable(doc, left, width, headers, rows) {
     const rowY = doc.y;
     let rx = left;
     for (const h of headers) {
-      const val = row[h] !== null && row[h] !== undefined ? String(row[h]) : "";
-      doc.text(val.length > 30 ? val.substring(0, 30) + "..." : val, rx + cellPadding, rowY + 1, { width: colW - cellPadding * 2 });
+      let val = row[h] !== null && row[h] !== undefined ? String(row[h]) : "";
+      if (val.length > 25) val = val.substring(0, 25) + "...";
+      doc.text(val, rx + cellPadding, rowY + 1, { width: colW - cellPadding * 2 });
       rx += colW;
     }
     doc.moveDown(0.2);

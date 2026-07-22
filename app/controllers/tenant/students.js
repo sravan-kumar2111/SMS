@@ -708,6 +708,7 @@ exports.getStudentById = async (req, res) => {
         admission_number: student.admission_number,
         gender: student.gender,
         date_of_birth: student.date_of_birth,
+        blood_group: student.blood_group,
         phone,
         email,
         address: student.address,
