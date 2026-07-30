@@ -9,6 +9,19 @@ const defineTenantModels = require("../../model/tenants/tenantModelsLoader");
 const { sendEmail } = require("../../utils/mailer");
 const { loginOtpTemplate } = require("../../utils/templates/loginOtp");
 
+async function checkSchoolSubscription(organization) {
+  if (!organization.is_active) {
+    const err = new Error(organization.locked_reason || "Your subscription has expired. Please renew your subscription.");
+    err.statusCode = 403;
+    throw err;
+  }
+  if (organization.subscription_status === "CANCELLED") {
+    const err = new Error("Your subscription has been cancelled. Please contact support.");
+    err.statusCode = 403;
+    throw err;
+  }
+}
+
 
 /**
  * 🔹 Get Tenant Models
@@ -134,6 +147,8 @@ exports.loginUser = async (req, res) => {
       });
     }
 
+    await checkSchoolSubscription(organization);
+
     // ✅ 3. Load tenant DB using db_name
     const { Staff, Parent: Parents } = await getTenantModels(organization.id);
 
@@ -238,7 +253,7 @@ exports.loginUser = async (req, res) => {
 
   } catch (err) {
     console.error("Login error:", err);
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       status: false,
       message: err.message || "Internal Server Error",
     });
@@ -279,6 +294,8 @@ exports.resendOtp = async (req, res) => {
         message: "School not found",
       });
     }
+
+    await checkSchoolSubscription(organization);
 
     const { Staff, Parent: Parents } = await getTenantModels(organization.id);
 
@@ -376,7 +393,7 @@ exports.resendOtp = async (req, res) => {
 
   } catch (err) {
     console.error("Resend OTP error:", err);
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       status: false,
       message: err.message || "Internal Server Error",
     });
@@ -425,6 +442,8 @@ exports.verifyOtp = async (req, res) => {
         message: "School not found",
       });
     }
+
+    await checkSchoolSubscription(organization);
 
     const { Staff, Parent: Parents, Student } = await getTenantModels(organization.id);
 
@@ -655,7 +674,7 @@ exports.verifyOtp = async (req, res) => {
 
    } catch (err) {
      console.error("Verify OTP error:", err);
-     return res.status(500).json({
+     return res.status(err.statusCode || 500).json({
        status: false,
        message: err.message || "Internal Server Error",
      });

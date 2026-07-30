@@ -85,6 +85,49 @@ module.exports = (sequelize, DataTypes) => {
         unique: true,
         allowNull: false,
       },
+
+      principalphoto: {
+        type: DataTypes.STRING,
+      },
+
+      subscriptionId: {
+        type: DataTypes.UUID,
+      },
+
+      schoolNumber: {
+        type: DataTypes.STRING,
+      },
+
+      subscription_status: {
+        type: DataTypes.STRING,
+        defaultValue: "PENDING",
+      },
+
+      last_payment_date: {
+        type: DataTypes.DATEONLY,
+      },
+
+      next_due_date: {
+        type: DataTypes.DATEONLY,
+      },
+
+      grace_period_days: {
+        type: DataTypes.INTEGER,
+        defaultValue: 5,
+      },
+
+      is_active: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: true,
+      },
+
+      locked_at: {
+        type: DataTypes.DATE,
+      },
+
+      locked_reason: {
+        type: DataTypes.STRING,
+      },
     },
     {
       tableName: "schools",   // ✅ must match DB

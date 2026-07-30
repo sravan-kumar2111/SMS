@@ -1,7 +1,9 @@
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
-const { SuperAdmin } = require("../model");
+const { Op } = require("sequelize");
+const { SuperAdmin, Roles, Permissions, RolePermissions } = require("../model");
 const { sendEmail } = require("../utils/mailer");
+const superAdminService = require("../services/superAdminService");
 const { forgotPasswordOtpTemplate } = require("../utils/templates/forgotPasswordOtp");
 
 function hashPassword(password) {
@@ -281,6 +283,101 @@ exports.resetPassword = async (req, res) => {
     });
   } catch (error) {
     console.error("Reset Password Error:", error);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Super Admin Login using fixed credentials from .env
+ * POST /api/super-admin/login
+ */
+exports.loginWithEnv = async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        status: false,
+        message: "Email and password are required",
+      });
+    }
+
+    const superAdminEmail = process.env.SUPER_ADMIN_EMAIL;
+    const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD;
+
+    if (email !== superAdminEmail || password !== superAdminPassword) {
+      return res.status(401).json({
+        status: false,
+        message: "Invalid email or password",
+      });
+    }
+
+    const token = jwt.sign(
+      { email, role: "SUPER_ADMIN" },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+    );
+
+    let permissions = [];
+    try {
+      const role = await Roles.findOne({
+        where: { name: { [Op.iLike]: "Super Admin" } },
+        include: [{
+          model: Permissions,
+          as: "permissions",
+          attributes: ["module", "action"],
+          through: { attributes: [] },
+        }],
+      });
+      if (role) {
+        const permMap = {};
+        role.permissions.forEach((p) => {
+          if (!permMap[p.module]) permMap[p.module] = [];
+          permMap[p.module].push(p.action);
+        });
+        permissions = Object.entries(permMap).map(([module, actions]) => ({ module, actions }));
+      }
+    } catch (err) {
+      console.error("Failed to load super admin permissions:", err.message);
+    }
+
+    return res.status(200).json({
+      status: true,
+      message: "Login successful",
+      token,
+      user: {
+        email,
+        role: "SUPER_ADMIN",
+        permissions,
+      },
+    });
+  } catch (error) {
+    console.error("Super Admin Login (Env) Error:", error);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
+/**
+ * Super Admin Platform Overview Dashboard
+ * GET /api/super-admin/dashboard
+ */
+exports.dashboard = async (req, res) => {
+  try {
+    const data = await superAdminService.getDashboardData();
+
+    return res.status(200).json({
+      status: true,
+      message: "Dashboard data fetched successfully",
+      data,
+    });
+  } catch (error) {
+    console.error("Super Admin Dashboard Error:", error);
     return res.status(500).json({
       status: false,
       message: "Internal Server Error",

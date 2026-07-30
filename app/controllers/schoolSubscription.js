@@ -3,30 +3,33 @@ const { SchoolSubscription } = require("../model");
 exports.createSubscription = async (req, res) => {
   try {
     const {
-      Name, Number, City, Email, State, Board, Pincode,
-      Establishedyear, Address, Whatsappnumber, Chooseplan,
-      Billingcycle, Paymentmod, Gstnumber,
+      name, annualPrice, monthlyPrice, studentLimit, pilotFee, featureFlags, type, billingCycle,
     } = req.body;
 
-    if (!Name || !Number || !Email || !Chooseplan || !Billingcycle || !Paymentmod) {
+    if (!name || annualPrice == null || monthlyPrice == null || studentLimit == null) {
       return res.status(400).json({
         status: false,
-        message: "Name, number, email, plan, billing cycle, and payment mode are required",
-      });
-    }
-
-    const existing = await SchoolSubscription.findOne({ where: { Email } });
-    if (existing) {
-      return res.status(400).json({
-        status: false,
-        message: "A subscription with this email already exists",
+        message: "Name, annual price, monthly price, and student limit are required",
       });
     }
 
     const subscription = await SchoolSubscription.create({
-      Name, Number, City, Email, State, Board, Pincode,
-      Establishedyear, Address, Whatsappnumber, Chooseplan,
-      Billingcycle, Paymentmod, Gstnumber,
+      name,
+      annualPrice,
+      monthlyPrice,
+      studentLimit,
+      pilotFee: pilotFee || 0,
+      type: type || "subscription",
+      billingCycle: billingCycle || "MONTHLY",
+      featureFlags: featureFlags || {
+        attendance: false,
+        feeManagement: false,
+        reports: false,
+        broadcast: false,
+        admission: false,
+        parentApp: false,
+        onlinePayment: false,
+      },
     });
 
     return res.status(201).json({
@@ -91,9 +94,7 @@ exports.updateSubscription = async (req, res) => {
   try {
     const { id } = req.params;
     const {
-      Name, Number, City, Email, State, Board, Pincode,
-      Establishedyear, Address, Whatsappnumber, Chooseplan,
-      Billingcycle, Paymentmod, Gstnumber, Status,
+      name, annualPrice, monthlyPrice, studentLimit, pilotFee, featureFlags, type, billingCycle,
     } = req.body;
 
     const subscription = await SchoolSubscription.findByPk(id);
@@ -104,21 +105,17 @@ exports.updateSubscription = async (req, res) => {
       });
     }
 
-    if (Email && Email !== subscription.Email) {
-      const existing = await SchoolSubscription.findOne({ where: { Email } });
-      if (existing) {
-        return res.status(400).json({
-          status: false,
-          message: "Email already in use by another subscription",
-        });
-      }
-    }
+    const updateData = {};
+    if (name != null) updateData.name = name;
+    if (annualPrice != null) updateData.annualPrice = annualPrice;
+    if (monthlyPrice != null) updateData.monthlyPrice = monthlyPrice;
+    if (studentLimit != null) updateData.studentLimit = studentLimit;
+    if (pilotFee != null) updateData.pilotFee = pilotFee;
+    if (type != null) updateData.type = type;
+    if (billingCycle != null) updateData.billingCycle = billingCycle;
+    if (featureFlags != null) updateData.featureFlags = featureFlags;
 
-    await subscription.update({
-      Name, Number, City, Email, State, Board, Pincode,
-      Establishedyear, Address, Whatsappnumber, Chooseplan,
-      Billingcycle, Paymentmod, Gstnumber, Status,
-    });
+    await subscription.update(updateData);
 
     return res.status(200).json({
       status: true,

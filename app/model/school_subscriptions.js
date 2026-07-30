@@ -7,58 +7,45 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: DataTypes.UUIDV4,
         primaryKey: true,
       },
-      Name: {
+      name: {
         type: DataTypes.STRING,
+        defaultValue: "Unnamed Plan",
+      },
+      annualPrice: {
+        type: DataTypes.FLOAT,
         allowNull: false,
       },
-      Number: {
-        type: DataTypes.STRING,
+      monthlyPrice: {
+        type: DataTypes.FLOAT,
         allowNull: false,
       },
-      City: {
-        type: DataTypes.STRING,
-      },
-      Email: {
-        type: DataTypes.STRING,
-        allowNull: false,
-        unique: true,
-      },
-      State: {
-        type: DataTypes.STRING,
-      },
-      Board: {
-        type: DataTypes.STRING,
-      },
-      Pincode: {
-        type: DataTypes.STRING,
-      },
-      Establishedyear: {
+      studentLimit: {
         type: DataTypes.INTEGER,
-      },
-      Address: {
-        type: DataTypes.TEXT,
-      },
-      Whatsappnumber: {
-        type: DataTypes.STRING,
-      },
-      Chooseplan: {
-        type: DataTypes.STRING,
         allowNull: false,
       },
-      Billingcycle: {
-        type: DataTypes.STRING,
-        allowNull: false,
+      pilotFee: {
+        type: DataTypes.FLOAT,
+        defaultValue: 0,
       },
-      Paymentmod: {
+      type: {
         type: DataTypes.STRING,
-        allowNull: false,
+        defaultValue: "subscription",
       },
-      Gstnumber: {
-        type: DataTypes.STRING,
+      billingCycle: {
+        type: DataTypes.ENUM("MONTHLY", "ANNUAL", "PILOT"),
+        defaultValue: "MONTHLY",
       },
-      Status: {
-        type: DataTypes.STRING,
-        defaultValue: "active",
+      featureFlags: {
+        type: DataTypes.JSONB,
+        defaultValue: {
+          attendance: false,
+          feeManagement: false,
+          reports: false,
+          broadcast: false,
+          admission: false,
+          parentApp: false,
+          onlinePayment: false,
+        },
       },
     },
     {

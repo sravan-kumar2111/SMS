@@ -1,4 +1,4 @@
-const { school: Organization } = require("../../model");
+const { school: Organization, Announcement: MasterAnnouncement } = require("../../model");
 const { connectTenant } = require("../../../config/tenantManager");
 const defineTenantModels = require("../../model/tenants/tenantModelsLoader");
 const { Op, Sequelize } = require("sequelize");
@@ -182,25 +182,50 @@ exports.getAnnouncements = async (req, res) => {
     }
 
     const sortOrder = sort === "oldest" ? [["created_at", "ASC"]] : [["created_at", "DESC"]];
-    const announcements = await Announcements.findAll({ order: sortOrder });
 
-    // Filter visibility
-    const filtered = announcements.filter((a) => {
+    // ── Fetch tenant announcements ──────────────────────
+    const tenantAnnouncements = await Announcements.findAll({ order: sortOrder });
+
+    // Filter by visibility scope
+    const filteredTenant = tenantAnnouncements.filter((a) => {
       const scope = a.visibility_scope;
       if (!scope) return true;
-
       if (scope.type === "All") return true;
       if (scope.type === "Department" && scope.departmentId === user.department) return true;
       if (scope.type === "Team" && scope.teamId === user.team_id) return true;
       if (scope.type === "Personal" && scope.userId === user.id) return true;
-
       return false;
+    });
+
+    // ── Fetch master announcements for this school ──────
+    const masterAnnouncements = await MasterAnnouncement.findAll({
+      where: { schoolId: organization_id },
+      order: [["publishDate", "DESC"]],
+    });
+
+    // ── Merge with source tag ────────────────────────────
+    const merged = [
+      ...filteredTenant.map((a) => {
+        const json = a.toJSON ? a.toJSON() : a;
+        return { ...json, source: "tenant" };
+      }),
+      ...masterAnnouncements.map((a) => {
+        const json = a.toJSON ? a.toJSON() : a;
+        return { ...json, source: "master" };
+      }),
+    ];
+
+    // Sort merged by createdAt descending
+    merged.sort((a, b) => {
+      const dateA = new Date(a.publishDate || a.created_at || a.createdAt || 0);
+      const dateB = new Date(b.publishDate || b.created_at || b.createdAt || 0);
+      return dateB - dateA;
     });
 
     return res.status(200).json({
       success: true,
       message: "Announcements fetched successfully",
-      data: filtered,
+      data: merged,
     });
   } catch (error) {
     console.error("Error fetching announcements:", error);

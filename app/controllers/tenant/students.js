@@ -854,6 +854,20 @@ exports.studentLogin = async (req, res) => {
       });
     }
 
+    if (!org.is_active) {
+      return res.status(403).json({
+        status: false,
+        message: org.locked_reason || "Your subscription has expired. Please renew your subscription.",
+      });
+    }
+
+    if (org.subscription_status === "CANCELLED") {
+      return res.status(403).json({
+        status: false,
+        message: "Your subscription has been cancelled. Please contact support.",
+      });
+    }
+
     const tenantSequelize = connectTenant(org.db_name);
     const { Student } = await defineTenantModels(tenantSequelize);
 

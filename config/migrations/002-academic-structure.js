@@ -53,9 +53,14 @@ module.exports = {
     await sequelize(`DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='complaints' AND column_name='title') THEN ALTER TABLE complaints DROP COLUMN "title"; END IF; END $$;`);
     await sequelize(`ALTER TABLE complaints ALTER COLUMN "category" TYPE VARCHAR(255) USING "category"::text;`);
 
-    await sequelize(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "examName" VARCHAR(255);`);
-    await sequelize(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`);
-    await sequelize(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`);
+    const [resExists] = await sequelize(
+      `SELECT 1 FROM information_schema.tables WHERE table_name='results'`
+    );
+    if (resExists.length) {
+      await sequelize(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "examName" VARCHAR(255);`);
+      await sequelize(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`);
+      await sequelize(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`);
+    }
   },
   down: async () => {},
 };

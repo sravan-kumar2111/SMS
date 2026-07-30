@@ -29,6 +29,10 @@
 const redisClient = require("../../config/redis");
 
 module.exports = async (req, res, next) => {
+  if (req.user) {
+    return next();
+  }
+
   let authHeader;
   try {
     authHeader = req.headers["authorization"];
@@ -47,7 +51,14 @@ module.exports = async (req, res, next) => {
       });
     }
 
-    const token = authHeader.split(" ")[1];
+    const parts = authHeader.split(/\s+/);
+    if (parts.length < 2 || !parts[1]) {
+      return res.status(401).json({
+        status: false,
+        message: "Invalid Authorization header format",
+      });
+    }
+    const token = parts[1].trim();
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 

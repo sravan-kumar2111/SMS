@@ -4,6 +4,7 @@ const router = express.Router();
 const checkPermission = require("../middleware/checkPermission");
 const loadContext = require("../middleware/loadContext");
 const auth = require("../middleware/auth");
+const checkSubscriptionStatus = require("../middleware/checkSubscriptionStatus");
 //const { upload } = require("../middleware/upload");
 
 const tenantstaffController = require("../controllers/tenant/user");
@@ -51,6 +52,28 @@ router.post("/resendotp", tenantstaffController.resendOtp);
 router.get("/getuserById/:id", auth, loadContext, tenantstaffController.getUserById);
 router.post("/logout", auth, loadContext, tenantstaffController.logoutUser);
 
+router.post("/studentlogin", studentController.studentLogin);
+
+// Support Tickets (before global middleware so super admin tokens work)
+const supportTicketController = require("../controllers/supportTicket");
+router.post("/supportticket", auth, uploadS3.array("attachments"), supportTicketController.createTicket);
+router.get("/getalltickets", auth, supportTicketController.getAllTickets);
+router.get("/getticketById/:id", auth, supportTicketController.getTicketById);
+router.get("/getticketsbyschool/:schoolId", auth, supportTicketController.getTicketsBySchool);
+router.put("/updatesupportticket/:id", auth, uploadS3.array("attachments"), supportTicketController.updateTicket);
+router.delete("/deletesupportticket/:id", auth, supportTicketController.deleteTicket);
+
+// Master Announcements (before global middleware so super admin tokens work)
+const masterAnnouncementController = require("../controllers/announcement");
+router.post("/createannouncement", auth, uploadS3.array("attachments"), masterAnnouncementController.createAnnouncement);
+router.get("/getallannouncements", auth, masterAnnouncementController.getAllAnnouncements);
+router.get("/getannouncementById/:id", auth, masterAnnouncementController.getAnnouncementById);
+router.get("/getannouncementsbyschool/:schoolId", auth, masterAnnouncementController.getAnnouncementsBySchool);
+router.put("/updateannouncement/:id", auth, uploadS3.array("attachments"), masterAnnouncementController.updateAnnouncement);
+router.delete("/deleteannouncement/:id", auth, masterAnnouncementController.deleteAnnouncement);
+
+router.use(auth, loadContext, checkSubscriptionStatus);
+
 // Classes
 router.post("/class", auth, loadContext, tenantClassController.addClass);
 router.post("/class/bulk", auth, loadContext, upload.single("file"), tenantClassController.addClassBulk);
@@ -73,7 +96,6 @@ router.put("/updatestaffById/:id", auth, loadContext, uploadS3.any(), staffContr
 router.delete("/deletestaffById/:id", auth, loadContext, staffController.deleteStaff);
 
 // Students
-router.post("/studentlogin", studentController.studentLogin);
 router.get("/getallstudents", auth, loadContext, studentController.getStudents);
 router.get("/getstudentsById/:id", auth, loadContext, studentController.getStudentById);
 router.post("/createstudents", auth, loadContext, uploadS3.any(), studentController.addStudent);

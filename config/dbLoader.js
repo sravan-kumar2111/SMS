@@ -63,6 +63,14 @@ const loadMasterDB = async () => {
   try {
     await masterDB.authenticate();
     await masterDB.sync({ alter: true });
+
+    await masterDB.query(`ALTER TABLE schools ADD COLUMN IF NOT EXISTS "grace_period_days" INTEGER DEFAULT 5;`).catch(() => {});
+    await masterDB.query(`ALTER TABLE schools ADD COLUMN IF NOT EXISTS "is_active" BOOLEAN DEFAULT true;`).catch(() => {});
+    await masterDB.query(`ALTER TABLE schools ADD COLUMN IF NOT EXISTS "locked_at" TIMESTAMP WITH TIME ZONE;`).catch(() => {});
+    await masterDB.query(`ALTER TABLE schools ADD COLUMN IF NOT EXISTS "locked_reason" VARCHAR(255);`).catch(() => {});
+    await masterDB.query(`ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS "planName" VARCHAR(255);`).catch(() => {});
+    await masterDB.query(`ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS "billingCycle" VARCHAR(50);`).catch(() => {});
+
     console.log("✅ Master DB connected & synced");
     return masterDB;
   } catch (err) {

@@ -302,15 +302,18 @@ async function defineModels(sequelize) {
     await sequelize.query(
       `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`
     );
-    await sequelize.query(
-      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "examName" VARCHAR(255);`
-    );
-    await sequelize.query(
-      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`
-    );
-    await sequelize.query(
-      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`
-    );
+    try {
+      const [resExists2] = await sequelize.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_name='results'`
+      );
+      if (resExists2.length) {
+        await sequelize.query(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "examName" VARCHAR(255);`);
+        await sequelize.query(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "className" VARCHAR(255);`);
+        await sequelize.query(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "subjectName" VARCHAR(255);`);
+      }
+    } catch (resMigrateErr) {
+      console.error("Results migration warning:", resMigrateErr.message);
+    }
     await sequelize.query(
       `ALTER TABLE homeworks ALTER COLUMN class_id DROP NOT NULL;`
     );
@@ -526,9 +529,16 @@ async function defineModels(sequelize) {
     await sequelize.query(
       `ALTER TABLE exams_timetables DROP COLUMN IF EXISTS sectionname CASCADE;`
     );
-    await sequelize.query(
-      `ALTER TABLE results ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
-    );
+    try {
+      const [resExists3] = await sequelize.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_name='results'`
+      );
+      if (resExists3.length) {
+        await sequelize.query(`ALTER TABLE results ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`);
+      }
+    } catch (resMigrateErr2) {
+      console.error("Results migration warning:", resMigrateErr2.message);
+    }
     await sequelize.query(
       `ALTER TABLE marks ADD COLUMN IF NOT EXISTS "academicYearId" UUID;`
     );

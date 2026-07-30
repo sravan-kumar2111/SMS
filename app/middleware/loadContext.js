@@ -1,5 +1,5 @@
 const redisClient = require("../../config/redis");
-const { connectTenant } = require("../../config/tenantManager");
+const { connectTenant, createTenantDatabase } = require("../../config/tenantManager");
 const defineTenantModels = require("../model/tenants/tenantModelsLoader");
 const { school, Roles, Permissions, RolePermissions } = require("../model");
 const { Op } = require("sequelize");
@@ -33,10 +33,25 @@ async function resolveRoleByName(roleName) {
 async function buildContext(organization_id, userId, userType) {
   const org = await school.findByPk(organization_id);
   if (!org) {
-    throw new Error("Organization not found");
+    const err = new Error("Organization not found");
+    err.statusCode = 401;
+    err.userMessage = "Session expired. Please login again.";
+    throw err;
   }
 
-  const sequelize = connectTenant(org.db_name);
+  let sequelize = connectTenant(org.db_name);
+  try {
+    await sequelize.authenticate();
+  } catch (authErr) {
+    if (authErr.message.includes("does not exist")) {
+      console.log(`🔄 Recovering: "${org.db_name}" — creating missing database...`);
+      await createTenantDatabase(org.db_name);
+      sequelize = connectTenant(org.db_name);
+      await sequelize.authenticate();
+    } else {
+      throw authErr;
+    }
+  }
   const tenantModels = await defineTenantModels(sequelize);
   const { Staff, Student } = tenantModels;
 
@@ -101,6 +116,10 @@ async function buildContext(organization_id, userId, userType) {
 }
 
 module.exports = async (req, res, next) => {
+  if (req.context && req.tenantModels) {
+    return next();
+  }
+
   try {
     const { organization_id, id: userId } = req.user;
 
@@ -145,10 +164,11 @@ module.exports = async (req, res, next) => {
 
     next();
   } catch (err) {
-    console.error("loadContext error:", err);
-    return res.status(500).json({
+    console.error("loadContext error:", err.message);
+    const statusCode = err.statusCode || 500;
+    return res.status(statusCode).json({
       status: false,
-      message: "Failed to load tenant context",
+      message: err.userMessage || "Failed to load tenant context",
     });
   }
 };

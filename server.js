@@ -19,6 +19,9 @@ const { initializeFirebase } = require("./firebase/firebase");
 const { loadMasterDB } = require("./config/dbLoader");
 const seedMasterRBAC = require("./app/seeders/seedMasterRBAC");
 
+// Cron Jobs
+const { startSubscriptionCron } = require("./app/cron/subscriptionCron");
+
 // Routes
 const organizationRoutes = require("./app/routes/organization.routes");
 const tenantRoutes = require("./app/routes/tenant.routes");
@@ -90,6 +93,8 @@ async function bootstrap() {
     } catch (firebaseErr) {
       console.warn("⚠️ Firebase init failed (push notifications disabled):", firebaseErr.message);
     }
+
+    startSubscriptionCron();
 
     const PORT = process.env.PORT || 6000;
 

@@ -139,8 +139,10 @@
 //   }
 // };
 
-const { school, Roles } = require("../model");
+const { Client } = require("pg");
+const { school, Roles, SchoolSubscription, SubscriptionPayment, SupportTicket, Announcement } = require("../model");
 const { createTenantDatabase, connectTenant } = require("../../config/tenantManager");
+const { tenantConnections } = require("../../config/dbLoader");
 const defineTenantModels = require("../model/tenants/tenantModelsLoader");
 const { sendEmail } = require("../utils/mailer");
 const { onboardingEmailTemplate } = require("../utils/templates/onboardingEmail");
@@ -162,15 +164,19 @@ exports.registerSchool = async (req, res) => {
       PrincipalName,
       establishedYear,
       totalSchoolstrength,
+      subscriptionId,
+      schoolNumber,
     } = req.body;
 
     // Get uploaded files from S3 — match fieldname flexibly (spaces/suffixes from Postman)
     const imageFile = req.files?.find(file => file.fieldname.trim().startsWith("image"));
     const logoFile = req.files?.find(file => file.fieldname.trim().startsWith("logo"));
+    const principalphotoFile = req.files?.find(file => file.fieldname.trim().startsWith("principalphoto"));
 
     // S3 URLs
     const image = imageFile ? imageFile.location : null;
     const logo = logoFile ? logoFile.location : null;
+    const principalphoto = principalphotoFile ? principalphotoFile.location : null;
 
     // Validation
     if (!whatsappNumber || !school_code) {
@@ -236,6 +242,9 @@ exports.registerSchool = async (req, res) => {
       PrincipalName,
       establishedYear,
       totalSchoolstrength,
+      principalphoto,
+      subscriptionId,
+      schoolNumber,
     });
 
     // Connect Tenant
@@ -284,10 +293,20 @@ exports.registerSchool = async (req, res) => {
       console.error("Email Error:", err.message);
     });
 
+    let subscription = null;
+    if (subscriptionId) {
+      subscription = await SchoolSubscription.findByPk(subscriptionId);
+    }
+
+    const data = org.toJSON();
+    if (subscription) {
+      data.subscription = subscription;
+    }
+
     return res.status(201).json({
       status: true,
       message: "School registered successfully",
-      data: org,
+      data,
     });
 
   } catch (error) {
@@ -303,9 +322,9 @@ exports.registerSchool = async (req, res) => {
 
 exports.deleteSchool = async (req, res) => {
   try {
-    const { school_id } = req.context;
+    const { id } = req.params;
 
-    const schoolRecord = await school.findByPk(school_id);
+    const schoolRecord = await school.findByPk(id);
     if (!schoolRecord) {
       return res.status(404).json({
         status: false,
@@ -347,7 +366,14 @@ exports.deleteSchool = async (req, res) => {
     }
 
     /* ===============================
-       4️⃣ DELETE ORGANIZATION ROW
+       4️⃣ DELETE CHILD RECORDS (respect FK constraints)
+    =============================== */
+    await SupportTicket.destroy({ where: { schoolId: id }, force: true });
+    await Announcement.destroy({ where: { schoolId: id }, force: true });
+    await SubscriptionPayment.destroy({ where: { schoolId: id }, force: true });
+
+    /* ===============================
+       5️⃣ DELETE ORGANIZATION ROW
     =============================== */
     await schoolRecord.destroy({ force: true });
 
@@ -358,7 +384,13 @@ exports.deleteSchool = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("❌ Error deleting school:", error);
+    console.error("❌ Error deleting school:", error.message);
+    if (error.name === "SequelizeForeignKeyConstraintError") {
+      return res.status(409).json({
+        status: false,
+        message: "Cannot delete school: it has associated records. All child records have been cleaned up; check for remaining references.",
+      });
+    }
     return res.status(500).json({
       status: false,
       message: "Error deleting school",
@@ -369,7 +401,7 @@ exports.deleteSchool = async (req, res) => {
 
 exports.getSchoolDetails = async (req, res) => {
   try {
-    const schoolId = req.params.id || req.context?.school_id;
+    const schoolId = req.params.id || req.query.schoolId || req.context?.school_id;
     if (!schoolId) {
       return res.status(400).json({ message: "School ID is required" });
     }
@@ -401,7 +433,10 @@ exports.updateSchool = async (req, res) => {
     const allowedFields = [
       "school_name", "email", "phone", "city", "state", "pincode",
       "board", "website", "address", "whatsappNumber",
-      "PrincipalName", "establishedYear", "totalSchoolstrength"
+      "PrincipalName", "establishedYear", "totalSchoolstrength",
+      "subscriptionId", "schoolNumber",
+      "subscription_status", "grace_period_days", "is_active",
+      "locked_reason",
     ];
 
     const updates = {};
@@ -414,8 +449,10 @@ exports.updateSchool = async (req, res) => {
     const allowedFiles = req.files || [];
     const imgFile = allowedFiles.find(f => f.fieldname.trim().startsWith('image'));
     const logoFile = allowedFiles.find(f => f.fieldname.trim().startsWith('logo'));
+    const principalphotoFile = allowedFiles.find(f => f.fieldname.trim().startsWith('principalphoto'));
     if (imgFile) updates.image = imgFile.location;
     if (logoFile) updates.logo = logoFile.location;
+    if (principalphotoFile) updates.principalphoto = principalphotoFile.location;
 
     await schoolRecord.update(updates);
 
@@ -447,6 +484,81 @@ exports.getAllSchools = async (req, res) => {
   }
 };
 
+exports.getSchoolSubscriptions = async (req, res) => {
+  try {
+    const schools = await school.findAll({
+      attributes: [
+        "id", "school_name", "logo", "subscriptionId",
+        "subscription_status", "last_payment_date", "next_due_date",
+      ],
+      include: [
+        {
+          model: SchoolSubscription,
+          as: "subscription",
+          attributes: ["id", "name", "billingCycle", "annualPrice", "monthlyPrice", "pilotFee"],
+        },
+        {
+          model: SubscriptionPayment,
+          as: "payments",
+          attributes: ["amount"],
+          where: { status: "completed" },
+          required: false,
+        },
+      ],
+    });
+
+    const data = schools.map((s) => {
+      const sJson = s.toJSON();
+      const sub = sJson.subscription;
+      const payments = sJson.payments || [];
+
+      const totalAmount = sub
+        ? sub.billingCycle === "ANNUAL"
+          ? sub.annualPrice
+          : sub.billingCycle === "PILOT"
+            ? sub.pilotFee
+            : sub.monthlyPrice
+        : 0;
+
+      const paidAmount = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+      const pendingAmount = Math.max(totalAmount - paidAmount, 0);
+
+      let status;
+      if (paidAmount === 0) {
+        status = "UNPAID";
+      } else if (pendingAmount === 0) {
+        status = "PAID";
+      } else {
+        status = "PARTIAL";
+      }
+
+      return {
+        schoolId: sJson.id,
+        schoolName: sJson.school_name,
+        planName: sub?.name || null,
+        billingCycle: sub?.billingCycle || null,
+        totalAmount,
+        paidAmount,
+        pendingAmount,
+        status,
+        lastPaymentDate: sJson.last_payment_date,
+        nextDueDate: sJson.next_due_date,
+      };
+    });
+
+    return res.status(200).json({
+      status: true,
+      data,
+    });
+  } catch (error) {
+    console.error("Get School Subscriptions Error:", error);
+    return res.status(500).json({
+      status: false,
+      message: "Internal Server Error",
+    });
+  }
+};
+
 exports.getAllSchoolDetails = async (req, res) => {
   try {
     const schools = await school.findAll();
@@ -455,6 +567,61 @@ exports.getAllSchoolDetails = async (req, res) => {
     console.error("❌ Error fetching all school details:", error);
     return res.status(500).json({
       message: "Error fetching school details",
+      error: error.message,
+    });
+  }
+};
+
+exports.getSchoolLogo = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const schoolRecord = await school.findByPk(id, {
+      attributes: ["id", "school_name", "logo"],
+    });
+
+    if (!schoolRecord) {
+      return res.status(404).json({
+        status: false,
+        message: "School not found",
+      });
+    }
+
+    if (!schoolRecord.logo) {
+      return res.status(404).json({
+        status: false,
+        message: "School logo not found",
+      });
+    }
+
+    const { getFileStream, extractKeyFromUrl } = require("../../services/s3Service");
+    const key = extractKeyFromUrl(schoolRecord.logo);
+
+    if (!key) {
+      return res.redirect(schoolRecord.logo);
+    }
+
+    const data = await getFileStream(key);
+    const fileName = `${schoolRecord.school_name || "school"}-logo.png`;
+
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    if (data.ContentType) {
+      res.setHeader("Content-Type", data.ContentType);
+    }
+    if (data.ContentLength) {
+      res.setHeader("Content-Length", data.ContentLength);
+    }
+
+    const stream = data.Body;
+    stream.pipe(res);
+    stream.on("error", () => {
+      res.redirect(schoolRecord.logo);
+    });
+  } catch (error) {
+    console.error("❌ Error downloading school logo:", error);
+    return res.status(500).json({
+      status: false,
+      message: "Error downloading school logo",
       error: error.message,
     });
   }
